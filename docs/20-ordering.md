@@ -72,7 +72,7 @@ priceLine(catalog, { item_id: 'tarta-queso', qty: 1, options: { raciones: '12' }
 // { unit_cents: 3000, total_cents: 3000, option_label: '12 raciones', allergens: [...], lead_hours: 48 }
 ```
 
-El modelo no interviene, y un producto que ya no existe se queda fuera de la cuenta.
+El modelo no interviene, y un producto que ya no existe se queda fuera de la cuenta. `option_label` sale en el idioma de la conversación: con `lang: 'gl'`, «12 racións».
 
 ## El carrito
 

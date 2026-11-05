@@ -112,13 +112,17 @@ El patrón se compara con el texto normalizado, sin tildes.
   "required": true,
   "question": { "es": "¿Para cuántas raciones?", "gl": "¿Para cantas racións?" },
   "choices": [
-    { "id": "8", "name": "8 raciones", "aliases": ["8 raciones", "para 8", "8 personas"], "delta": 0 },
-    { "id": "12", "name": "12 raciones", "aliases": ["12 raciones", "para 12", "12 personas"], "delta": 8 }
+    { "id": "8", "name": "8 raciones", "name_gl": "8 racións", "aliases": ["8 raciones", "para 8", "8 personas", "8 racións", "oito persoas"], "delta": 0 },
+    { "id": "12", "name": "12 raciones", "name_gl": "12 racións", "aliases": ["12 raciones", "para 12", "12 personas", "12 racións", "doce persoas"], "delta": 8 }
   ]
 }
 ```
 
 Con `required`, el asistente no sigue hasta tenerla. Si no es obligatoria, necesita un `default`. `delta` es el suplemento en euros.
+
+`name_gl` es el nombre en gallego: lo usan la respuesta, los botones y la tarjeta del pedido cuando la conversación va en gallego. Los `aliases` llevan las dos lenguas, porque se comparan palabra por palabra y «12 racións» no encaja con «12 raciones».
+
+Una opción obligatoria con suplemento es un tamaño, y cambia el precio que se dice. «¿Cuánto cuesta la tarta de queso de 12 raciones?» recibe 30 €, no 22 € más un suplemento. Sin tamaño, salen los tres, porque el precio de la carta es solo el del más pequeño.
 
 ### Ambigüedades
 

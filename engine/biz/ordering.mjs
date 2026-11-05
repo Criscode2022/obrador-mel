@@ -6,11 +6,11 @@ import {
 } from './avail.mjs';
 import { chipAction } from './ctx.mjs';
 import { dayRel, dayShort, listJoin, money } from './format.mjs';
-import { applyToCart, priceOrder } from './orders.mjs';
+import { applyToCart, choiceName, priceOrder } from './orders.mjs';
 
 const MAX_CHIPS = 8;
 
-const priced = (c) => priceOrder(c.catalog, c.state.order.lines);
+const priced = (c) => priceOrder(c.catalog, c.state.order.lines, c.lang);
 
 function leadMinutes(c) {
   const prep = c.biz.order.prep_minutes ?? 10;
@@ -93,7 +93,7 @@ function askOption(c, line, group) {
   const item = c.catalog.byId.get(line.item_id);
   c.say({
     text: c.t(`${opt.question?.es ?? `${opt.name} de ${item.name}`}`, `${opt.question?.gl ?? `${opt.name} de ${item.name}`}`),
-    chips: opt.choices.map((ch) => chipAction(`${ch.name}${ch.delta ? ` · +${money(Math.round(ch.delta * 100), c.lang)}` : ''}`, { type: 'option', item_id: line.item_id, group, choice: ch.id })),
+    chips: opt.choices.map((ch) => chipAction(`${choiceName(ch, c.lang)}${ch.delta ? ` · +${money(Math.round(ch.delta * 100), c.lang)}` : ''}`, { type: 'option', item_id: line.item_id, group, choice: ch.id })),
   });
 }
 

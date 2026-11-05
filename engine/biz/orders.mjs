@@ -367,18 +367,21 @@ export function lineAllergens(catalog, line) {
   return [...set];
 }
 
-export function optionLabel(catalog, line) {
+// El nombre de una opción en el idioma de la conversación: «8 raciones», «8 racións».
+export const choiceName = (choice, lang = 'es') => (lang === 'gl' && choice.name_gl) || choice.name;
+
+export function optionLabel(catalog, line, lang = 'es') {
   const parts = [];
   for (const [group, choiceId] of Object.entries(line.options ?? {})) {
     const opt = catalog.options?.[group];
     if (!opt || (opt.default && choiceId === opt.default)) continue;
     const choice = opt.choices.find((c) => c.id === choiceId);
-    if (choice) parts.push(opt.required ? choice.name : choice.name.toLowerCase());
+    if (choice) parts.push(opt.required ? choiceName(choice, lang) : choiceName(choice, lang).toLowerCase());
   }
   return parts.join(', ');
 }
 
-export function priceLine(catalog, line) {
+export function priceLine(catalog, line, lang = 'es') {
   const item = catalog.byId.get(line.item_id);
   if (!item) return null;
   let unit = item.price_cents;
@@ -391,7 +394,7 @@ export function priceLine(catalog, line) {
     name: item.name,
     qty: line.qty,
     options: line.options ?? {},
-    option_label: optionLabel(catalog, line),
+    option_label: optionLabel(catalog, line, lang),
     unit_cents: unit,
     total_cents: unit * line.qty,
     allergens: lineAllergens(catalog, line),
@@ -399,8 +402,8 @@ export function priceLine(catalog, line) {
   };
 }
 
-export function priceOrder(catalog, lines) {
-  const priced = lines.map((l) => priceLine(catalog, l)).filter(Boolean);
+export function priceOrder(catalog, lines, lang = 'es') {
+  const priced = lines.map((l) => priceLine(catalog, l, lang)).filter(Boolean);
   return {
     lines: priced,
     count: priced.reduce((n, l) => n + l.qty, 0),

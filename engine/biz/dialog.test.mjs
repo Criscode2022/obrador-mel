@@ -162,6 +162,19 @@ test('respuestas calculadas: alérgenos, horario y raciones sin pasar por el mod
   assert.match(texts(hours), /09:00/);
   assert.match(texts(raciones), /^Tarta de queso: 8 raciones, 22,00\s€; 12 raciones, 30,00\s€; 20 raciones, 40,00\s€\.$/);
   assert.match(texts(tamanos), /^Tarta personalizada: 8 raciones, desde 38,00\s€; 12 raciones, desde 46,00\s€; 20 raciones, desde 56,00\s€\.$/);
+  // El precio sigue al tamaño elegido; sin tamaño, «22 €» sería solo el de 8 raciones y salen los tres.
+  const [doce, sinTamano, unaTarta, tartas] = await talk([
+    '¿Cuánto cuesta la tarta de queso de 12 raciones?',
+    '¿Cuánto cuesta la tarta de queso?',
+    '¿Cuánto cuesta una tarta de 12 raciones?',
+    '¿Para cuántas personas hacéis las tartas?',
+  ], { kbAnswer: async () => { throw new Error('no debía llamarse'); } });
+  assert.match(texts(doce), /^Tarta de queso \(12 raciones\): 30,00\s€\.$/);
+  assert.match(texts(sinTamano), /^Tarta de queso: 8 raciones, 22,00\s€; 12 raciones, 30,00\s€; 20 raciones, 40,00\s€\.$/);
+  assert.equal(unaTarta.replies[0].cards[0].title, 'Tarta (12 raciones)');
+  assert.equal(unaTarta.replies[0].cards[0].rows.find((r) => r.id === 'tarta-queso').price_cents, 3000);
+  assert.match(texts(tartas), /^Tartas por encargo: 8, 12 o 20 raciones\. Los precios de la carta son para 8 raciones; 12 raciones, \+8,00\s€; 20 raciones, \+18,00\s€\.$/);
+  assert.ok(!tartas.replies[0].cards[0].rows.some((r) => r.id === 'bizcocho-yogur'), 'el bizcocho no tiene raciones que elegir');
 });
 
 test('alérgenos de un producto concreto', async () => {
@@ -209,6 +222,17 @@ test('galego: contesta en gallego y sigue en gallego', async () => {
   assert.equal(log[0].state.lang, 'gl');
   assert.match(texts(log[0]), /Apunto|recolles|recollas/);
   assert.equal(log[1].state.lang, 'gl');
+  // As racións tamén en galego: na resposta, nos botóns e no pedido.
+  const [cantas, tamanos] = await talk(['¿Cantas racións ten a tarta de Santiago?', '¿Para cantas persoas facedes as tartas?']);
+  assert.equal(cantas.state.lang, 'gl');
+  assert.match(texts(cantas), /^Tarta de Santiago: 8 racións, 18,00\s€; 12 racións, 26,00\s€; 20 racións, 36,00\s€\.$/);
+  assert.match(texts(tamanos), /^Tartas por encargo: 8, 12 ou 20 racións\. Os prezos da carta son para 8 racións;/);
+  const [pregunta] = await talk(['Quero unha tarta de queso']);
+  assert.deepEqual(chips(pregunta).map((c) => c.label.replace(/\s/g, ' ')), ['8 racións', '12 racións · +8,00 €', '20 racións · +18,00 €']);
+  const [doce, oito] = await talk(['Quero unha tarta de queso para doce persoas', 'Quero outra tarta de Santiago de oito racións']);
+  assert.match(texts(doce), /Tarta de queso \(12 racións\)\. Total 30,00\s€/);
+  assert.ok(!/Non teño/.test(texts(oito)), 'as racións non se len como un produto');
+  assert.ok(oito.state.order.lines.some((l) => l.item_id === 'tarta-santiago' && l.options.raciones === '8'));
 });
 
 test('horario: la misma pregunta, muchas formas, la misma respuesta calculada', async () => {

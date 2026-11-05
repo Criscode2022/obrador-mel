@@ -10,7 +10,7 @@ import { NUMBER_WORDS, normalize, toNumber } from './text.mjs';
 const NUM = `(?:\\d{1,2}|${Object.keys(NUMBER_WORDS).join('|')})`;
 
 // Palabras que solo existen en gallego (sin tildes), para no confundirlo con castellano.
-const GL_ONLY = /\b(?:ola|grazas|obrigad[ao]|quero|teno|unha|duas|dous|onde|cando|canto|custa|hoxe|tamen|nome|abrides|pechades|tenen|tedes|podo|gustariame|facer|recoller|levar|moi|moitas|vosa|voso|cousa|cousas|ben|axudar|axuda|bos dias|boas)\b/g;
+const GL_ONLY = /\b(?:ola|grazas|obrigad[ao]|quero|teno|unha|duas|dous|onde|cando|canto|cantas|cantos|custa|hoxe|tamen|nome|abrides|pechades|tenen|tedes|facedes|podo|gustariame|facer|recoller|levar|moi|moitas|vosa|voso|cousa|cousas|ben|axudar|axuda|persoa|persoas|racions|porcions|queixo|bos dias|boas)\b/g;
 const ES_ONLY = /\b(?:hola|gracias|quiero|queria|tengo|una|dos|donde|cuando|cuanto|cuesta|hoy|tambien|nombre|abris|cerrais|teneis|puedo|puede|gustaria|hacer|muy|buenos dias|buenas|bien|ayudar|recoger|hasta|vuestra|vuestro|cosa|cosas|cual|cuales|quien|tiene|tienen|sabe|saben|usar|trabaja|trabajado|esperado|proyectos|cuentame|dime|contar|conoce|habla|idiomas|sus|ha|han)\b/g;
 
 export function detectLang(text, prev = 'es') {

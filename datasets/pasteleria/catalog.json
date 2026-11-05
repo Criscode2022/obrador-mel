@@ -12,9 +12,9 @@
       "required": true,
       "question": { "es": "¿Para cuántas raciones?", "gl": "¿Para cantas racións?" },
       "choices": [
-        { "id": "8", "name": "8 raciones", "aliases": ["8 raciones", "ocho raciones", "8 porciones", "8 personas", "para 8", "ocho personas"], "delta": 0 },
-        { "id": "12", "name": "12 raciones", "aliases": ["12 raciones", "doce raciones", "12 porciones", "12 personas", "para 12", "doce personas"], "delta": 8 },
-        { "id": "20", "name": "20 raciones", "aliases": ["20 raciones", "veinte raciones", "20 porciones", "20 personas", "para 20", "veinte personas"], "delta": 18 }
+        { "id": "8", "name": "8 raciones", "name_gl": "8 racións", "aliases": ["8 raciones", "ocho raciones", "8 porciones", "8 personas", "para 8", "ocho personas", "8 racións", "oito racións", "8 persoas", "oito persoas"], "delta": 0 },
+        { "id": "12", "name": "12 raciones", "name_gl": "12 racións", "aliases": ["12 raciones", "doce raciones", "12 porciones", "12 personas", "para 12", "doce personas", "12 racións", "doce racións", "12 persoas", "doce persoas"], "delta": 8 },
+        { "id": "20", "name": "20 raciones", "name_gl": "20 racións", "aliases": ["20 raciones", "veinte raciones", "20 porciones", "20 personas", "para 20", "veinte personas", "20 racións", "vinte racións", "20 persoas", "vinte persoas"], "delta": 18 }
       ]
     }
   },

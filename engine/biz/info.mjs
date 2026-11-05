@@ -2,7 +2,7 @@
 // carta, alérgenos), sin modelo: son datos que tienen que ser exactos. Lo demás va por kb.mjs.
 import { dayRanges, fmtTime, isOpenAt, nextOpening, nowMinutes, todayYmd } from './avail.mjs';
 import { L, dayRel, listJoin, money, weekRows } from './format.mjs';
-import { findItems, lineAllergens } from './orders.mjs';
+import { choiceName, findItems, lineAllergens } from './orders.mjs';
 import { asksContains } from './nlu.mjs';
 import { normalize, singular } from './text.mjs';
 
@@ -190,7 +190,35 @@ function categoryOf(text, catalog) {
   return best?.cat ?? null;
 }
 
-const priceLabel = (item, lang) => `${item.price_from ? L(lang, 'desde ', 'desde ') : ''}${money(item.price_cents, lang)}`;
+const deltaCents = (choice) => Math.round((choice?.delta ?? 0) * 100);
+const orderChip = (lang) => ({ label: L(lang, 'Hacer un pedido', 'Facer un pedido'), text: L(lang, 'Quiero hacer un pedido', 'Quero facer un pedido') });
+
+// «8 raciones, 12 raciones o 20 raciones» → «8, 12 o 20 raciones».
+function orJoin(names, lang) {
+  const parts = names.map((n) => n.match(/^(\d+) (.+)$/));
+  const unit = parts.length > 1 && parts.every((p) => p && p[2] === parts[0][2]) ? parts[0][2] : null;
+  const xs = unit ? parts.map((p) => p[1]) : names;
+  const joined = xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ${L(lang, 'o', 'ou')} ${xs.at(-1)}` : xs.join('');
+  return unit ? `${joined} ${unit}` : joined;
+}
+
+// Las opciones que la pregunta ya elige («de 12 raciones», «con avena»), cada una con su grupo.
+function pickedOptions(catalog, options) {
+  return Object.entries(options ?? {}).flatMap(([id, choiceId]) => {
+    const group = catalog.options?.[id];
+    const choice = group?.choices?.find((c) => c.id === choiceId);
+    return choice ? [{ id, group, choice }] : [];
+  });
+}
+
+// El grupo obligatorio que cambia el precio (las raciones de una tarta), si el producto lo tiene.
+const sizeGroup = (item, catalog) => (item.options ?? []).map((id) => catalog.options?.[id]).find((g) => g?.required && g.choices?.some((c) => c.delta));
+
+// «Tarta de queso: 8 raciones, 22,00 €; 12 raciones, 30,00 €; 20 raciones, 40,00 €.»
+function optionPrices(item, group, lang) {
+  const from = item.price_from ? 'desde ' : '';
+  return `${item.name}: ${group.choices.map((c) => `${choiceName(c, lang)}, ${from}${money(item.price_cents + deltaCents(c), lang)}`).join('; ')}.`;
+}
 
 function menuRows(items, lang) {
   return items.map((i) => ({
@@ -215,7 +243,7 @@ export function answerMenu({ biz, catalog, lang, signals }) {
       cites: source,
       evidence,
       chips: biz.capabilities.includes('order')
-        ? [{ label: L(lang, 'Hacer un pedido', 'Facer un pedido'), text: L(lang, 'Quiero hacer un pedido', 'Quero facer un pedido') }]
+        ? [orderChip(lang)]
         : staff ? [{ label: L(lang, 'Reservar cita', 'Reservar cita'), text: L(lang, 'Quiero reservar una cita', 'Quero reservar unha cita') }] : [],
     };
   }
@@ -238,10 +266,17 @@ export function answerPrice({ biz, catalog, lang, signals }) {
   const ids = [...new Set(found.lines.map((l) => l.item_id))];
   if (ids.length === 1 && !found.ambiguous.length) {
     const item = catalog.byId.get(ids[0]);
-    const line = found.lines[0];
-    const extra = Object.entries(line.options).map(([g, c]) => catalog.options[g]?.choices.find((x) => x.id === c)).filter((c) => c && c.delta).map((c) => `${c.name.toLowerCase()} +${money(Math.round(c.delta * 100), lang)}`);
+    const picked = pickedOptions(catalog, found.lines[0].options);
+    // El tamaño elegido cambia el precio que se dice («Tarta de queso (12 raciones): 30,00 €»). Sin tamaño,
+    // el precio de la carta es solo el del más pequeño: van todos. Lo opcional («avena») se suma aparte.
+    const sizes = picked.filter((p) => p.group.required);
+    const group = sizeGroup(item, catalog);
+    if (group && !sizes.length) return { text: optionPrices(item, group, lang), cites: source, evidence };
+    const extra = picked.filter((p) => !p.group.required && p.choice.delta).map((p) => `${choiceName(p.choice, lang).toLowerCase()} +${money(deltaCents(p.choice), lang)}`);
+    const name = sizes.length ? `${item.name} (${sizes.map((p) => choiceName(p.choice, lang)).join(', ')})` : item.name;
+    const cents = item.price_cents + sizes.reduce((n, p) => n + deltaCents(p.choice), 0);
     return {
-      text: L(lang, `${item.name}: ${priceLabel(item, lang)}${item.duration ? ` (${item.duration} min)` : ''}${extra.length ? `; ${extra.join(', ')}` : ''}.`, `${item.name}: ${priceLabel(item, lang)}${item.duration ? ` (${item.duration} min)` : ''}${extra.length ? `; ${extra.join(', ')}` : ''}.`),
+      text: `${name}: ${item.price_from ? 'desde ' : ''}${money(cents, lang)}${item.duration ? ` (${item.duration} min)` : ''}${extra.length ? `; ${extra.join(', ')}` : ''}.`,
       cites: source,
       evidence,
     };
@@ -249,9 +284,15 @@ export function answerPrice({ biz, catalog, lang, signals }) {
   const group = found.ambiguous[0];
   const cand = group ? group.candidates.map((id) => catalog.byId.get(id)) : ids.map((id) => catalog.byId.get(id));
   if (cand.length) {
+    // «Una tarta de 12 raciones»: los precios de ese tamaño, de lo que se hace en ese tamaño.
+    const sizes = pickedOptions(catalog, group?.options).filter((p) => p.group.required);
+    const sized = sizes.length ? cand.filter((i) => sizes.every((p) => i.options?.includes(p.id))) : [];
+    const add = sizes.reduce((n, p) => n + deltaCents(p.choice), 0);
+    const rows = sized.length ? menuRows(sized, lang).map((r) => ({ ...r, price_cents: r.price_cents + add })) : menuRows(cand, lang);
+    const title = group?.name ? group.name[0].toUpperCase() + group.name.slice(1) : L(lang, 'Precios', 'Prezos');
     return {
       text: L(lang, 'Estos son los precios.', 'Estes son os prezos.'),
-      cards: [{ type: 'menu', title: group?.name ? group.name[0].toUpperCase() + group.name.slice(1) : L(lang, 'Precios', 'Prezos'), rows: menuRows(cand, lang) }],
+      cards: [{ type: 'menu', title: sized.length ? `${title} (${sizes.map((p) => choiceName(p.choice, lang)).join(', ')})` : title, rows }],
       cites: source,
       evidence,
     };
@@ -344,34 +385,57 @@ export function answerContains({ catalog, lang, signals }) {
   return { text, cites: source, evidence };
 }
 
-// «¿Cuántas raciones tiene la tarta de queso?», «¿para cuántas personas es?»: las opciones de un producto,
-// cada una con su precio. Salen del catálogo, como el resto de precios.
+// «¿Cuántas raciones tiene la tarta de queso?», «¿para cuántas personas hacéis las tartas?»: las opciones
+// de un producto, o las de una categoría, con su precio. Salen del catálogo, como el resto de precios.
 const OPTION_WORDS = {
   raciones: ['racion', 'raciones', 'porcion', 'porciones', 'persona', 'personas', 'tamano', 'tamanos', 'racions', 'porcions', 'persoas'],
 };
 
-function askedOptionGroup(item, catalog, norm) {
-  for (const id of item.options ?? []) {
+function askedOptionGroup(ids, catalog, norm) {
+  for (const id of ids) {
     const group = catalog.options?.[id];
     if (!group?.choices?.length) continue;
     const words = [...new Set([id, ...normalize(group.name ?? '').split(' '), ...(OPTION_WORDS[id] ?? [])])].filter((w) => w.length > 2);
-    if (new RegExp(`\\b(?:cuantas|cuantos|cantas|cantos|cuales|cales|que) (?:\\w+ )?(?:${words.join('|')})\\b`).test(norm)) return group;
+    if (new RegExp(`\\b(?:cuantas|cuantos|cantas|cantos|cuales|cales|que) (?:\\w+ )?(?:${words.join('|')})\\b`).test(norm)) return { id, group };
   }
   return null;
 }
 
-export function answerOptions({ catalog, lang, signals }) {
+export function answerOptions({ biz, catalog, lang, signals }) {
   const ids = [...new Set(signals.items.lines.map((l) => l.item_id))];
-  if (ids.length !== 1) return null;
-  const item = catalog.byId.get(ids[0]);
-  const group = item?.price_cents != null ? askedOptionGroup(item, catalog, signals.norm) : null;
-  if (!group) return null;
-  const from = item.price_from ? 'desde ' : '';
-  const list = group.choices.map((c) => `${c.name}, ${from}${money(item.price_cents + Math.round((c.delta ?? 0) * 100), lang)}`);
+  if (ids.length > 1) return null;
+  const source = [cite(L(lang, 'Carta y catálogo', 'Carta e catálogo'), 'catalog.json')];
+  if (ids.length === 1) {
+    const item = catalog.byId.get(ids[0]);
+    const asked = item?.price_cents != null ? askedOptionGroup(item.options ?? [], catalog, signals.norm) : null;
+    if (!asked) return null;
+    return {
+      text: optionPrices(item, asked.group, lang),
+      cites: source,
+      evidence: [{ step: 'catalog', ok: true, detail: `${item.name}: ${asked.group.choices.length} opciones de ${normalize(asked.group.name ?? '')}` }],
+    };
+  }
+  // Sin un producto concreto («las tartas»): las opciones de la categoría y lo que suma cada una.
+  const cat = categoryOf(signals.text, catalog);
+  const items = cat ? catalog.items.filter((i) => i.category === cat.id && i.price_cents != null) : [];
+  const asked = askedOptionGroup([...new Set(items.flatMap((i) => i.options ?? []))], catalog, signals.norm);
+  if (!asked) return null;
+  const { group } = asked;
+  const base = group.choices.filter((c) => !c.delta).map((c) => choiceName(c, lang));
+  const more = group.choices.filter((c) => c.delta).map((c) => `${choiceName(c, lang)}, +${money(deltaCents(c), lang)}`);
+  let note = '';
+  if (more.length && base.length) note = L(lang, ` Los precios de la carta son para ${listJoin(base, lang)}; ${more.join('; ')}.`, ` Os prezos da carta son para ${listJoin(base, lang)}; ${more.join('; ')}.`);
+  else if (more.length) note = L(lang, ` Sobre el precio de la carta: ${more.join('; ')}.`, ` Sobre o prezo da carta: ${more.join('; ')}.`);
   return {
-    text: `${item.name}: ${list.join('; ')}.`,
-    cites: [cite(L(lang, 'Carta y catálogo', 'Carta e catálogo'), 'catalog.json')],
-    evidence: [{ step: 'catalog', ok: true, detail: `${item.name}: ${group.choices.length} opciones de ${normalize(group.name ?? '')}` }],
+    text: `${cat.name}: ${orJoin(group.choices.map((c) => choiceName(c, lang)), lang)}.${note}`,
+    cards: [{
+      type: 'menu',
+      title: base.length && more.length ? `${cat.name} (${listJoin(base, lang)})` : cat.name,
+      rows: menuRows(items.filter((i) => i.options?.includes(asked.id)), lang),
+    }],
+    cites: source,
+    evidence: [{ step: 'catalog', ok: true, detail: `categoría «${cat.name}»: ${group.choices.length} opciones de ${normalize(group.name ?? '')}` }],
+    chips: biz?.capabilities?.includes('order') ? [orderChip(lang)] : [],
   };
 }
 
@@ -412,7 +476,7 @@ export function infoReply({ biz, catalog, lang, signals, now }) {
     const r = answerContains({ catalog, lang, signals });
     if (r) return r;
   }
-  const options = answerOptions({ catalog, lang, signals });
+  const options = answerOptions({ biz, catalog, lang, signals });
   if (options) return options;
   if (topic) {
     const r = byTopic(topic, { biz, catalog, lang, signals, now });

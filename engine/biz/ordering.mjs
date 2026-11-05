@@ -6,7 +6,7 @@ import {
 } from './avail.mjs';
 import { chipAction } from './ctx.mjs';
 import { dayRel, dayShort, listJoin, money } from './format.mjs';
-import { applyToCart, choiceName, priceOrder } from './orders.mjs';
+import { applyToCart, choiceName, priceLine, priceOrder } from './orders.mjs';
 
 const MAX_CHIPS = 8;
 
@@ -81,7 +81,9 @@ function askClarify(c) {
     text: c.t(`¿Qué ${amb.name} quieres?`, `¿Que ${amb.name} queres?`),
     chips: amb.candidates.map((id) => {
       const it = c.catalog.byId.get(id);
-      return chipAction(`${it.name} · ${money(it.price_cents, c.lang)}`, { type: 'pick', item_id: id });
+      // Con el tamaño ya dicho («una tarta de 12 raciones»), el precio de ese tamaño.
+      const options = Object.fromEntries(Object.entries(amb.options ?? {}).filter(([g]) => it.options?.includes(g)));
+      return chipAction(`${it.name} · ${money(priceLine(c.catalog, { item_id: id, qty: 1, options }).unit_cents, c.lang)}`, { type: 'pick', item_id: id });
     }),
   });
 }

@@ -175,6 +175,16 @@ test('respuestas calculadas: alérgenos, horario y raciones sin pasar por el mod
   assert.equal(unaTarta.replies[0].cards[0].rows.find((r) => r.id === 'tarta-queso').price_cents, 3000);
   assert.match(texts(tartas), /^Tartas por encargo: 8, 12 o 20 raciones\. Los precios de la carta son para 8 raciones; 12 raciones, \+8,00\s€; 20 raciones, \+18,00\s€\.$/);
   assert.ok(!tartas.replies[0].cards[0].rows.some((r) => r.id === 'bizcocho-yogur'), 'el bizcocho no tiene raciones que elegir');
+  // Varias tartas en la pregunta: cada una con su tamaño. Y al pedir «una tarta de 12 raciones», los botones
+  // para elegir cuál ya dicen el precio de 12.
+  const [dos] = await talk(['¿Cuánto cuestan la tarta de queso de 12 raciones y la tarta de Santiago?']);
+  const [cual] = await talk(['Quiero una tarta de 12 raciones']);
+  assert.deepEqual(dos.replies[0].cards[0].rows.map((r) => [r.name, r.price_cents]), [['Tarta de queso (12 raciones)', 3000], ['Tarta de Santiago', 1800]]);
+  assert.match(chips(cual).map((c) => c.label).join(' | '), /^Tarta de queso · 30,00\s€ \| Tarta de Santiago · 26,00\s€/);
+  // Un nombre de grupo con signos no rompe la expresión que reconoce la pregunta.
+  const raro = { ...mel.catalog, options: { ...mel.catalog.options, raciones: { ...mel.catalog.options.raciones, name: 'Raciones +grande (cm' } } };
+  const [conSignos] = await talk(['¿Para cuántas personas hacéis las tartas?'], { found: { business: mel.business, catalog: raro } });
+  assert.match(texts(conSignos), /^Tartas por encargo: 8, 12 o 20 raciones\./);
 });
 
 test('alérgenos de un producto concreto', async () => {

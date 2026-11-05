@@ -213,6 +213,9 @@ function pickedOptions(catalog, options) {
 
 // El grupo obligatorio que cambia el precio (las raciones de una tarta), si el producto lo tiene.
 const sizeGroup = (item, catalog) => (item.options ?? []).map((id) => catalog.options?.[id]).find((g) => g?.required && g.choices?.some((c) => c.delta));
+const pickedSizes = (catalog, options) => pickedOptions(catalog, options).filter((p) => p.group.required);
+const sizesCents = (sizes) => sizes.reduce((n, p) => n + deltaCents(p.choice), 0);
+const withSizes = (name, sizes, lang) => (sizes.length ? `${name} (${sizes.map((p) => choiceName(p.choice, lang)).join(', ')})` : name);
 
 // «Tarta de queso: 8 raciones, 22,00 €; 12 raciones, 30,00 €; 20 raciones, 40,00 €.»
 function optionPrices(item, group, lang) {
@@ -273,10 +276,8 @@ export function answerPrice({ biz, catalog, lang, signals }) {
     const group = sizeGroup(item, catalog);
     if (group && !sizes.length) return { text: optionPrices(item, group, lang), cites: source, evidence };
     const extra = picked.filter((p) => !p.group.required && p.choice.delta).map((p) => `${choiceName(p.choice, lang).toLowerCase()} +${money(deltaCents(p.choice), lang)}`);
-    const name = sizes.length ? `${item.name} (${sizes.map((p) => choiceName(p.choice, lang)).join(', ')})` : item.name;
-    const cents = item.price_cents + sizes.reduce((n, p) => n + deltaCents(p.choice), 0);
     return {
-      text: `${name}: ${item.price_from ? 'desde ' : ''}${money(cents, lang)}${item.duration ? ` (${item.duration} min)` : ''}${extra.length ? `; ${extra.join(', ')}` : ''}.`,
+      text: `${withSizes(item.name, sizes, lang)}: ${item.price_from ? 'desde ' : ''}${money(item.price_cents + sizesCents(sizes), lang)}${item.duration ? ` (${item.duration} min)` : ''}${extra.length ? `; ${extra.join(', ')}` : ''}.`,
       cites: source,
       evidence,
     };
@@ -284,18 +285,21 @@ export function answerPrice({ biz, catalog, lang, signals }) {
   const group = found.ambiguous[0];
   const cand = group ? group.candidates.map((id) => catalog.byId.get(id)) : ids.map((id) => catalog.byId.get(id));
   if (cand.length) {
-    // «Una tarta de 12 raciones»: los precios de ese tamaño, de lo que se hace en ese tamaño.
-    const sizes = pickedOptions(catalog, group?.options).filter((p) => p.group.required);
-    const sized = sizes.length ? cand.filter((i) => sizes.every((p) => i.options?.includes(p.id))) : [];
-    const add = sizes.reduce((n, p) => n + deltaCents(p.choice), 0);
-    const rows = sized.length ? menuRows(sized, lang).map((r) => ({ ...r, price_cents: r.price_cents + add })) : menuRows(cand, lang);
+    const text = L(lang, 'Estos son los precios.', 'Estes son os prezos.');
     const title = group?.name ? group.name[0].toUpperCase() + group.name.slice(1) : L(lang, 'Precios', 'Prezos');
-    return {
-      text: L(lang, 'Estos son los precios.', 'Estes son os prezos.'),
-      cards: [{ type: 'menu', title: sized.length ? `${title} (${sizes.map((p) => choiceName(p.choice, lang)).join(', ')})` : title, rows }],
-      cites: source,
-      evidence,
-    };
+    if (group) {
+      // «Una tarta de 12 raciones»: los precios de ese tamaño, de lo que se hace en ese tamaño.
+      const sizes = pickedSizes(catalog, group.options);
+      const sized = sizes.length ? cand.filter((i) => sizes.every((p) => i.options?.includes(p.id))) : [];
+      const rows = sized.length ? menuRows(sized, lang).map((r) => ({ ...r, price_cents: r.price_cents + sizesCents(sizes) })) : menuRows(cand, lang);
+      return { text, cards: [{ type: 'menu', title: sized.length ? withSizes(title, sizes, lang) : title, rows }], cites: source, evidence };
+    }
+    // «La de queso de 12 raciones y la de Santiago»: cada una con el tamaño que se dijo.
+    const rows = menuRows(cand, lang).map((r) => {
+      const sizes = pickedSizes(catalog, found.lines.find((l) => l.item_id === r.id)?.options);
+      return sizes.length ? { ...r, name: withSizes(r.name, sizes, lang), price_cents: r.price_cents + sizesCents(sizes) } : r;
+    });
+    return { text, cards: [{ type: 'menu', title, rows }], cites: source, evidence };
   }
   const cat = categoryOf(signals.text, catalog);
   if (cat) return answerMenu({ biz, catalog, lang, signals });
@@ -395,7 +399,8 @@ function askedOptionGroup(ids, catalog, norm) {
   for (const id of ids) {
     const group = catalog.options?.[id];
     if (!group?.choices?.length) continue;
-    const words = [...new Set([id, ...normalize(group.name ?? '').split(' '), ...(OPTION_WORDS[id] ?? [])])].filter((w) => w.length > 2);
+    // Solo letras y números: el nombre del grupo acaba dentro de una expresión regular.
+    const words = [...new Set([id, ...normalize(group.name ?? '').split(' '), ...(OPTION_WORDS[id] ?? [])].map((w) => normalize(w).replace(/[^a-z0-9]+/g, '')))].filter((w) => w.length > 2);
     if (new RegExp(`\\b(?:cuantas|cuantos|cantas|cantos|cuales|cales|que) (?:\\w+ )?(?:${words.join('|')})\\b`).test(norm)) return { id, group };
   }
   return null;
@@ -415,10 +420,12 @@ export function answerOptions({ biz, catalog, lang, signals }) {
       evidence: [{ step: 'catalog', ok: true, detail: `${item.name}: ${asked.group.choices.length} opciones de ${normalize(asked.group.name ?? '')}` }],
     };
   }
-  // Sin un producto concreto («las tartas»): las opciones de la categoría y lo que suma cada una.
+  // Sin un producto concreto («las tartas»): los tamaños de la categoría, sus opciones obligatorias, y lo que
+  // suma cada uno. Las opcionales («¿qué leche tenéis para el café?») no: no son un tamaño.
   const cat = categoryOf(signals.text, catalog);
   const items = cat ? catalog.items.filter((i) => i.category === cat.id && i.price_cents != null) : [];
-  const asked = askedOptionGroup([...new Set(items.flatMap((i) => i.options ?? []))], catalog, signals.norm);
+  const required = [...new Set(items.flatMap((i) => i.options ?? []))].filter((id) => catalog.options?.[id]?.required);
+  const asked = askedOptionGroup(required, catalog, signals.norm);
   if (!asked) return null;
   const { group } = asked;
   const base = group.choices.filter((c) => !c.delta).map((c) => choiceName(c, lang));

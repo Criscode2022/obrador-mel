@@ -98,4 +98,6 @@ test('citas: solo los profesionales que hacen todos los servicios', () => {
 
 ## Los datos también se prueban
 
-`store.test.mjs` falla si el dataset del obrador tiene un alérgeno desconocido, un horario al revés o una categoría que no existe. Editar la carta está cubierto por la misma suite que el código.
+`store.test.mjs` falla si el dataset del obrador tiene un alérgeno desconocido, un horario al revés o una categoría que no existe, y también si los documentos dicen algo distinto de los datos: una hora, un cierre, un plazo o un suplemento que no aparece en `kb/`. Editar la carta está cubierto por la misma suite que el código.
+
+`kb.test.mjs` mide la búsqueda con las preguntas de `evals/search-*.jsonl` y falla si baja de sus mínimos. `node evals/search.mjs -v` enseña qué pregunta falla y qué sección salió en su lugar.

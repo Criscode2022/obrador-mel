@@ -47,6 +47,14 @@ Cada línea es una conversación con sus pasos: lo que dice el cliente, un botó
 
 Además, si una conversación se confirma, el runner comprueba que el expediente quedó en `emit` y que el cliente recibió el aviso del local.
 
+Cada envío lleva su identificador (`turn`), como en la web, y un paso puede pedir que se repita:
+
+| En el paso      | Qué hace el runner                                        | Qué comprueba                                      |
+| --------------- | --------------------------------------------------------- | -------------------------------------------------- |
+| `"again": true` | Reintenta el mismo envío después                          | Que no se atienda otra vez y devuelva lo mismo     |
+| `"race": true`  | Manda el mismo envío dos veces a la vez (doble pulsación) | Un solo mensaje guardado y una sola respuesta      |
+| `"twice": true` | Confirma dos veces a la vez en el panel                   | Una confirmación vale y la otra recibe un 409      |
+
 `{{pickup}}` se sustituye por un día con plazo de sobra y las 11:00 libres. Se le pregunta al propio motor, porque la ocupación depende del día en que corre la prueba.
 
 ## Qué cubren

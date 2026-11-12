@@ -63,6 +63,21 @@ quiero 2 tartas de santiago y 1 de limón
 
 «Una tarta» no elige sola: pregunta cuál, con el precio de cada una. Si hay varias ambigüedades, se atienden de una en una con la cola `state.queue`.
 
+Si la palabra se entiende pero el sabor no existe, se dice antes de preguntar: «una tarta de manzana» recibe «No tenemos tarta de manzana. ¿Qué tarta quieres?». Lo mismo al preguntar («¿tenéis tarta de manzana?»), antes de enseñar las que sí hay.
+
+### Tamaños
+
+Las raciones se pueden elegir con el botón o escribiendo: «12», «doce», «la de 12», «la grande». Dicho antes de elegir la tarta («una tarta para 12»), el tamaño se guarda y los botones ya enseñan el precio de ese tamaño.
+
+Un tamaño que no se hace no se calla:
+
+```
+Cliente:   Quiero una tarta de queso para 15 personas
+Asistente: De 15 raciones no la hacemos: es de 8, 12 o 20 (para 15, la de 20). ¿Para cuántas raciones?
+```
+
+Y por encima del mayor, se ofrece avisar a una persona. La misma tarta en dos tamaños son dos líneas: «dos tartas de queso, una de 8 y otra de 12» apunta una de cada.
+
 ## Precio
 
 `priceLine` calcula en céntimos a partir del catálogo: el precio del producto más el suplemento de cada opción, por la cantidad.
@@ -158,4 +173,4 @@ Aquí termina el asistente. Ver [Una persona confirma](./24-human-in-the-loop.md
 
 ## Un pedido grande
 
-Con más de 30 unidades, el asistente no sigue: lo dice y ofrece avisar a una persona. Y una boda o una comunión ni siquiera llegan aquí, porque `handoff_topics` las envía directamente a una persona.
+Con más de 30 unidades, el asistente no sigue: lo dice y ofrece avisar a una persona. Cuarenta son cuarenta: «quiero 40 palmeras» no se queda en una palmera por ser un número grande. Y una boda o una comunión ni siquiera llegan aquí, porque `handoff_topics` las envía directamente a una persona.

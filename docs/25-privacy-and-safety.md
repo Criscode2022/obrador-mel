@@ -32,7 +32,7 @@ Una regla como «las tarjetas no se guardan» no se cumple tapando en un sitio, 
 | El resumen del expediente      | `classify` → `redact`, que pasa por `scrub` y tapa además correo y teléfono |
 | Las notas del pedido           | Se leen del texto tapado, no del original                           |
 | El aviso a una persona         | También del texto tapado                                            |
-| La etiqueta y el valor de un botón | `actionLabel` y `cleanAction` pasan por `scrub`                 |
+| La etiqueta y el valor de un botón | `actionLabel` y `cleanAction` pasan por `scrub`, también en el botón que acepta otra hora |
 | Lo que recibe el modelo        | El texto tapado                                                     |
 
 `engine/test/flow.test.mjs` lo comprueba de la única forma fiable: vuelca todo lo guardado de un expediente (resumen, mensajes, solicitudes, eventos, propuestas) y busca el número.
@@ -70,12 +70,15 @@ Es el dato con más consecuencias. Las reglas son:
 
 - La lista de alérgenos sale de `catalog.json`, no del modelo. Los 14 de la Unión Europea, validados al cargar.
 - Toda respuesta sobre alérgenos añade que una persona lo confirma.
-- El asistente dice «no consta» y no «no lleva», porque el obrador trabaja con todo en el mismo espacio.
+- El asistente dice «no consta» y no «no lleva», porque el obrador trabaja con todo en el mismo espacio. Y lo explica: toda respuesta de alérgenos lleva la advertencia de trazas del local (`allergen_note`).
+- Siempre se nombra el producto del que se habla: «el pan» puede ser la barra, que no lleva lácteos, o los bollos de leche, que sí.
 - El prompt prohíbe afirmar que un producto es apto si el contexto no lo dice, y confirmar que algo es seguro para una alergia grave.
 
 ```
-Brownie sin harina contiene frutos secos. Si es una alergia o intolerancia grave,
-una persona del local lo confirma con cocina antes de preparar nada.
+Barra de masa madre: no constan lácteos entre sus alérgenos declarados. El obrador trabaja con
+harina de trigo, frutos secos, huevo, lácteos y soja en el mismo espacio: no podemos garantizar
+la ausencia total de trazas. Si es una alergia o intolerancia grave, una persona del local lo
+confirma con cocina antes de preparar nada.
 ```
 
 ## Manipular al asistente

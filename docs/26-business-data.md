@@ -25,7 +25,9 @@ El nombre de la carpeta es el `slug` del negocio, y tiene que coincidir con el d
 | `city`, `address`, `phone`, `email` | Sí | Datos de contacto, que salen en respuestas y en la web       |
 | `capabilities`   | Sí          | `info` siempre, más `order` o `booking`                            |
 | `hours`          | Sí          | Tramos por día; un día sin tramos cierra                           |
-| `closed_dates`   | No          | Festivos en `YYYY-MM-DD`                                           |
+| `closed_days`    | No          | Festivos que se repiten cada año, en `MM-DD`: `"12-25"`             |
+| `closed_dates`   | No          | Un cierre suelto, en `YYYY-MM-DD`                                   |
+| `allergen_note`  | No          | La advertencia de trazas del local, en `es` y `gl`: va en toda respuesta de alérgenos |
 | `hour_bias`      | No          | `am` o `pm`: cómo leer una hora ambigua                            |
 | `assistant`      | Sí          | Tono, saludo, sugerencias y accesos rápidos                        |
 | `order`          | Con `order` | Reglas de los pedidos                                              |
@@ -120,7 +122,9 @@ El patrón se compara con el texto normalizado, sin tildes.
 
 Con `required`, el asistente no sigue hasta tenerla. Si no es obligatoria, necesita un `default`. `delta` es el suplemento en euros.
 
-`name_gl` es el nombre en gallego: lo usan la respuesta, los botones y la tarjeta del pedido cuando la conversación va en gallego. Los `aliases` llevan las dos lenguas, porque se comparan palabra por palabra y «12 racións» no encaja con «12 raciones».
+`name_gl` es el nombre en gallego: lo usan la respuesta, los botones y la tarjeta del pedido cuando la conversación va en gallego. Los `aliases` llevan las dos lenguas, porque se comparan palabra por palabra y «12 racións» no encaja con «12 raciones». Lo mismo vale para los productos: «tarta de queixo», «torta de Santiago» o «palmeiras» son alias de su producto.
+
+Si los nombres de las opciones empiezan por un número, la pregunta se puede contestar escribiendo: «12», «doce», «la de 12», «la grande». Un tamaño que no existe («15») se dice, con el siguiente que sí.
 
 Una opción obligatoria con suplemento es un tamaño, y cambia el precio que se dice. «¿Cuánto cuesta la tarta de queso de 12 raciones?» recibe 30 €, no 22 € más un suplemento. Sin tamaño, salen los tres, porque el precio de la carta es solo el del más pequeño.
 
@@ -151,9 +155,19 @@ Las subcarpetas de `kb/` también se leen.
 
 Comprueba, entre otras cosas: que `slug` coincida con la carpeta, que los horarios sean válidos y no estén al revés, que haya al menos un día abierto, que cada producto tenga una categoría que exista, que los alérgenos y las etiquetas sean de la lista, que las opciones existan, y que haya saludo en los dos idiomas.
 
+### Los documentos y los datos tienen que decir lo mismo
+
+El motor calcula con `business.json` y `catalog.json`, y el modelo redacta con `kb/*.md`. Si alguien cambia una hora en un sitio y no en el otro, el asistente se contradice según por dónde vaya la pregunta. `consistencyWarnings` lo comprueba: cada hora del horario, cada cierre anual, cada plazo de encargo, cada suplemento y el teléfono tienen que aparecer en los documentos.
+
+```json
+{ "problemas": [], "avisos": ["pasteleria: el plazo de «Tarta de queso» (36 h) no aparece en kb/"] }
+```
+
+Un aviso no impide cargar el negocio, pero los tests exigen que no haya ninguno.
+
 ## Después de cambiar algo
 
-El motor detecta los cambios en `datasets/` y los recarga solo. Lo que no se actualiza solo son los vectores:
+El motor detecta los cambios en `datasets/` y los recarga solo. Los vectores también: la primera pregunta tras el cambio pone la colección al día en segundo plano, embebiendo solo lo que cambió. Para no esperar a esa pregunta:
 
 ```bash
 ./scripts/ingest.sh

@@ -39,6 +39,8 @@ export function neutralSignals(lang, norm = '') {
     order_kw: false,
     want_kw: false,
     asks_options: false,
+    manage: false,
+    asks_for_info: false,
     has_items: false,
     items: { lines: [], ambiguous: [], unknown: [], mode: 'add', strayOptions: [] },
     when: { ymd: null, time: null, min: null, part: null, asap: false, relMin: null, ambiguous: null, invalid_day: false },

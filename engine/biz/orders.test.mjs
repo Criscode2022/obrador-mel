@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyToCart, findItems, lineAllergens, mergeLines, optionLabel, priceLine, priceOrder,
+  applyToCart, findItems, lineAllergens, mergeLines, optionLabel, pickChoice, priceLine, priceOrder, sizeAsked,
 } from './orders.mjs';
 import { getBusiness } from './store.mjs';
 
@@ -15,6 +15,10 @@ test('cantidades en cifra, en letra, por docenas y por pares', () => {
   assert.deepEqual(ids('una docena de palmeras'), [['palmera', 12]]);
   assert.deepEqual(ids('un par de milhojas'), [['milhojas', 2]]);
   assert.deepEqual(ids('palmera x3'), [['palmera', 3]]);
+  // Cuarenta son cuarenta: una cantidad grande no se queda en una unidad sin avisar.
+  assert.deepEqual(ids('quiero 40 palmeras'), [['palmera', 40]]);
+  assert.deepEqual(ids('31 eclairs'), [['eclair', 31]]);
+  assert.deepEqual(ids('dúas palmeiras'), [['palmera', 2]]);
 });
 
 test('el sabor sin repetir el nombre: «2 tartas de santiago y 1 de limón»', () => {
@@ -30,6 +34,9 @@ test('producto ambiguo: «una tarta» no se decide sola', () => {
   assert.equal(found.lines.length, 0);
   assert.equal(found.ambiguous[0].key, 'tarta');
   assert.equal(found.ambiguous[0].candidates.length, 6);
+  // «Tarta» se entiende; «de manzana» no es ninguna de la carta, y se guarda para decirlo.
+  assert.equal(findItems('una tarta de manzana', catalog).ambiguous[0].variant, 'manzana');
+  assert.equal(findItems('una tarta de regalo', catalog).ambiguous[0].variant, undefined);
 });
 
 test('erratas en productos de una palabra', () => {
@@ -39,16 +46,37 @@ test('erratas en productos de una palabra', () => {
 
 test('lo que no está en la carta se nombra', () => {
   assert.deepEqual(findItems('una pizza y una palmera', catalog).unknown, ['pizza']);
+  // Un número que no cuenta productos no pide nada: ni la edad ni la gente, tampoco en gallego.
+  assert.deepEqual(findItems('tengo 45 años y quiero una palmera', catalog).unknown, []);
+  assert.deepEqual(findItems('Quero unha tarta de queixo para 12 persoas', catalog).unknown, []);
 });
 
 test('opciones: las raciones se leen del texto', () => {
   const [line] = findItems('una tarta de queso para 12 personas', catalog).lines;
   assert.equal(line.options.raciones, '12');
   assert.equal(optionLabel(catalog, line), '12 raciones');
+  const sizes = (text) => findItems(text, catalog).lines.map((l) => [l.item_id, l.qty, l.options.raciones]);
+  assert.deepEqual(sizes('la sacher de 12'), [['tarta-chocolate', 1, '12']]);
+  assert.deepEqual(sizes('Quero unha tarta de queixo para 12 persoas'), [['tarta-queso', 1, '12']]);
+  assert.deepEqual(sizes('unha torta de Santiago de vinte racións'), [['tarta-santiago', 1, '20']]);
+  // La misma tarta en dos tamaños son dos líneas; quien se corrige se queda con lo último.
+  assert.deepEqual(sizes('quiero dos tartas de queso, una de 8 y otra de 12'), [['tarta-queso', 1, '8'], ['tarta-queso', 1, '12']]);
+  assert.deepEqual(sizes('cuatro tartas de queso, dos de 8 y dos de 12'), [['tarta-queso', 2, '8'], ['tarta-queso', 2, '12']]);
+  assert.deepEqual(sizes('una tarta de queso de 8, no, mejor de 12'), [['tarta-queso', 1, '12']]);
 });
 
 test('una opción sin producto queda suelta para lo que ya esté en el pedido', () => {
   assert.deepEqual(findItems('12 raciones', catalog).strayOptions, [{ group: 'raciones', choice: '12' }]);
+  // La respuesta a «¿Para cuántas raciones?» escrita a mano.
+  const pick = (text) => pickChoice(catalog, 'raciones', text);
+  for (const text of ['12', 'doce', 'la de 12', 'para 12 persoas', 'mejor de 12']) assert.deepEqual(pick(text), { choice: '12' }, text);
+  assert.deepEqual(pick('la grande'), { choice: '20' });
+  assert.deepEqual(pick('la pequeña'), { choice: '8' });
+  assert.equal(pick('15').unknown, 15);
+  // Una hora, una fecha o un teléfono no son un tamaño.
+  for (const text of ['a las 5', 'el 12', '12:30', '666 123 456', 'Marcos']) assert.equal(pick(text), null, text);
+  assert.equal(sizeAsked('una tarta para 30 personas'), 30);
+  assert.equal(sizeAsked('para las 9'), null);
 });
 
 test('modos: añadir, fijar y quitar', () => {

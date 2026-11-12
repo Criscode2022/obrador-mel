@@ -53,6 +53,21 @@ test('las raciones son obligatorias y el plazo del producto se respeta', async (
   assert.match(texts(log[0]), /cuántas raciones/i);
   assert.match(texts(log[2]), /48 horas/);
   assert.equal(log[2].request, null);
+  // El tamaño se contesta escribiendo, y el encargo sigue hasta el resumen.
+  const typed = await talk(['Quiero una tarta de chocolate', '12', 'el sábado', 'a las 11', 'Marcos', '666 123 456', 'no']);
+  assert.match(texts(typed[1]), /Tarta Sacher \(12 raciones\)\. Total 34,00/);
+  assert.equal(typed.at(-1).state.awaiting, 'confirm');
+  const [, big] = await talk(['Quiero una tarta de queso', 'la grande']);
+  assert.equal(big.state.order.lines[0].options.raciones, '20');
+  // Un tamaño que no se hace se dice, no se calla; y una hora no es un tamaño.
+  const [, odd] = await talk(['Quiero una tarta de queso', '15']);
+  assert.match(texts(odd), /De 15 raciones no la hacemos: es de 8, 12 o 20 \(para 15, la de 20\)/);
+  assert.equal(odd.state.awaiting, 'option');
+  const [, picked] = await talk(['Necesito una tarta para 30 personas', { type: 'pick', item_id: 'tarta-queso' }]);
+  assert.match(texts(picked), /la más grande es de 20/);
+  assert.ok(chips(picked).some((c) => c.action?.type === 'handoff'));
+  const [, time] = await talk(['Quiero una tarta de queso', 'a las 5']);
+  assert.doesNotMatch(texts(time), /no la hacemos/);
 });
 
 test('un pedido con dos tartas no se deja la última', async () => {
@@ -74,6 +89,9 @@ test('un día cerrado se explica antes de preguntar otra hora', async () => {
   const [out] = await talk(['una palmera para el lunes a las 11']);
   assert.match(texts(out), /El lunes 19 de octubre no abrimos\. ¿A qué hora lo recoges\?/);
   assert.equal(out.state.order.ymd, null);
+  // Y una parte del día en la que no se abre, también: los domingos solo hay mañana.
+  const [sunday] = await talk(['quiero recoger una tarta de Santiago de 8 el domingo por la tarde']);
+  assert.match(texts(sunday), /El domingo 18 de octubre por la tarde no puedo dejártelo \(ese día abrimos 09:30–14:00\)\./);
 });
 
 test('se puede quitar y cambiar lo pedido a mitad de conversación', async () => {
@@ -92,12 +110,23 @@ test('a mitad de pedido, lo que no está en la carta se dice y se enseña lo que
   const log = await talk(['dos palmeras', 'y una pizza']);
   assert.match(texts(log[1]), /No tengo «pizza» en la carta/);
   assert.equal(log[1].state.order.lines.length, 1);
+  // Un sabor que no existe se dice una vez, al preguntar y al encargar.
+  const [asks] = await talk(['¿Tenéis tarta de manzana?']);
+  assert.match(texts(asks), /^No tenemos tarta de manzana\. Tartas por encargo/);
+  const [orders, again] = await talk(['quiero una tarta de manzana', 'no sé']);
+  assert.match(texts(orders), /^No tenemos tarta de manzana\. ¿Qué tarta quieres\?/);
+  assert.doesNotMatch(texts(again), /manzana/);
 });
 
 test('un pedido demasiado grande lo lleva una persona', async () => {
   const [out] = await talk(['quiero 20 palmeras y 15 brownies']);
   assert.match(texts(out), /pedido grande/);
   assert.equal(chips(out)[0].action.type, 'handoff');
+  // Cuarenta son cuarenta (antes quedaba 1 sin avisar), y tras decirlo no se pregunta «¿qué te preparo?».
+  const [forty] = await talk(['quiero 40 palmeras']);
+  assert.match(texts(forty), /Con 40 unidades ya es un pedido grande/);
+  assert.equal(forty.replies.length, 1);
+  assert.deepEqual(forty.state.order.lines, []);
 });
 
 test('cancelar a mitad no deja nada enviado', async () => {
@@ -105,6 +134,16 @@ test('cancelar a mitad no deja nada enviado', async () => {
   assert.match(texts(log[1]), /No he enviado nada/);
   assert.equal(log[1].state.intent, null);
   assert.equal(log[1].request, null);
+  // Cambiar o cancelar algo ya pedido no empieza otro pedido: contesta el conocimiento, o lo lleva una persona.
+  const policy = async () => ({ text: 'Puedes cambiar un encargo hasta 48 horas antes.', no_data: false, used: [] });
+  const [asks] = await talk(['¿Puedo cambiar mi pedido?'], { kbAnswer: policy });
+  assert.equal(texts(asks), 'Puedes cambiar un encargo hasta 48 horas antes.');
+  assert.equal(asks.state.intent, null);
+  const [none] = await talk(['quiero cancelar mi encargo']);
+  assert.match(texts(none), /No encuentro ningún pedido a tu nombre en esta conversación/);
+  assert.equal(none.request, null);
+  const open = await turn({ biz: mel.business, catalog: mel.catalog, state: null, input: { text: 'quiero cambiar mi pedido al viernes' }, now: NOW, own: [], hasPending: true, kbAnswer: noKb });
+  assert.deepEqual([open.request.kind, open.request.data.reason], ['handoff', 'change_request']);
 });
 
 test('una pregunta a mitad de pedido se contesta y el pedido sigue', async () => {
@@ -112,6 +151,14 @@ test('una pregunta a mitad de pedido se contesta y el pedido sigue', async () =>
   assert.match(texts(log[1]), /981 000 404/);
   assert.equal(log[1].state.intent, 'order');
   assert.ok(log[1].replies.length >= 2);
+  // Una palabra suelta que no pregunta nada no es el nombre de nadie ni va a la búsqueda.
+  let asked = 0;
+  const count = async () => { asked += 1; return { no_data: true }; };
+  const loose = await talk(['dos palmeras', 'grande', 'lo antes posible', 'Luis'], { kbAnswer: count });
+  assert.match(texts(loose[1]), /No te he entendido bien/);
+  assert.equal(loose[1].state.order.name, undefined);
+  assert.equal(asked, 0);
+  assert.equal(loose.at(-1).state.order.name, 'Luis');
 });
 
 test('una pregunta de horario dentro de un pedido se contesta antes de seguir', async () => {
@@ -185,17 +232,35 @@ test('respuestas calculadas: alérgenos, horario y raciones sin pasar por el mod
   const raro = { ...mel.catalog, options: { ...mel.catalog.options, raciones: { ...mel.catalog.options.raciones, name: 'Raciones +grande (cm' } } };
   const [conSignos] = await talk(['¿Para cuántas personas hacéis las tartas?'], { found: { business: mel.business, catalog: raro } });
   assert.match(texts(conSignos), /^Tartas por encargo: 8, 12 o 20 raciones\./);
+  // Con cantidad, el total lo calcula el motor.
+  const [six] = await talk(['cuanto es media docena de pasteles de nata']);
+  assert.match(texts(six), /^Pastel de nata: 2,30\s€\. 6 son 13,80\s€\.$/);
+  const [sum] = await talk(['¿cuánto son dos palmeras y un eclair?']);
+  assert.match(texts(sum), /2 × Palmera de hojaldre \+ 1 × Éclair de chocolate: 7,60\s€ en total\./);
+  const [sized] = await talk(['precio de la sacher de 12']);
+  assert.match(texts(sized), /^Tarta Sacher \(12 raciones\): 34,00\s€\.$/);
 });
 
 test('alérgenos de un producto concreto', async () => {
   const [a, b] = await talk(['¿el brownie lleva gluten?', '¿la tarta de santiago lleva frutos secos?']);
-  assert.match(texts(a), /No consta gluten/);
+  assert.match(texts(a), /^Brownie sin harina: no consta gluten/);
   assert.match(texts(b), /contiene frutos secos/);
   assert.match(texts(b), /una persona del local lo confirma/);
   // «¿Qué precio tiene…?» pregunta el precio y nada más; «¿qué tiene…?» sí pregunta qué lleva.
   const [precio, lleva] = await talk(['¿Qué precio tiene el brownie?', '¿Qué tiene la tarta de queso?']);
   assert.match(texts(precio), /^Brownie sin harina: 3,00\s€\.$/);
   assert.match(texts(lleva), /Tarta de queso contiene gluten, lácteos y huevo/);
+  // Se nombra el producto («el pan» puede ser la barra o los bollos) y va la advertencia de trazas del obrador.
+  const ask = async (text) => texts((await talk([text]))[0]);
+  const bread = await ask('¿el pan lleva lácteos?');
+  assert.match(bread, /^Barra de masa madre: no constan lácteos/);
+  assert.match(bread, /no podemos garantizar la ausencia total de trazas/);
+  // Se contesta de lo que se pregunta: las tartas, un producto, o lo que no se puede tomar.
+  assert.match(await ask('¿Hacéis tartas veganas?'), /^En «Tartas por encargo» no tenemos nada vegano\. Sí lo son: Barra de masa madre y Hogaza de centeno\./);
+  assert.match(await ask('¿la tarta de queso es vegana?'), /^No: Tarta de queso no figura como vegano en la carta\. Contiene gluten, lácteos y huevo\./);
+  assert.match(await ask('¿tenéis brownie sin gluten?'), /^Brownie sin harina: no consta gluten/);
+  assert.match(await ask('no puedo comer gluten ni lactosa'), /^Tenemos 1 producto sin gluten y sin lácteos: Tarta de Santiago\./);
+  assert.match(await ask('Tedes algo sen glute?'), /^Temos 3 produtos sen gluten/);
 });
 
 test('rechazos: tarjeta, inyección y abuso', async () => {
@@ -243,6 +308,10 @@ test('galego: contesta en gallego y sigue en gallego', async () => {
   assert.match(texts(doce), /Tarta de queso \(12 racións\)\. Total 30,00\s€/);
   assert.ok(!/Non teño/.test(texts(oito)), 'as racións non se len como un produto');
   assert.ok(oito.state.order.lines.some((l) => l.item_id === 'tarta-santiago' && l.options.raciones === '8'));
+  // El producto y las raciones, dichos en gallego.
+  const [queixo] = await talk(['Quero unha tarta de queixo para 12 persoas para o sábado']);
+  assert.match(texts(queixo), /Tarta de queso \(12 racións\)\. Total 30,00/);
+  assert.doesNotMatch(texts(queixo), /Non teño/);
 });
 
 test('horario: la misma pregunta, muchas formas, la misma respuesta calculada', async () => {
@@ -263,6 +332,20 @@ test('horario: la misma pregunta, muchas formas, la misma respuesta calculada', 
     assert.match(texts(out), re, q);
     assert.equal(out.request, null, `${q} no abre solicitud`);
   }
+  // Un día en general («los domingos») no es una fecha, y un festivo con nombre sí.
+  const ask = async (text) => texts((await talk([text]))[0]);
+  assert.equal(await ask('¿Abrís los lunes?'), 'Los lunes cerramos.');
+  assert.equal(await ask('¿A qué hora cerráis los domingos?'), 'Los domingos cerramos a las 14:00.');
+  assert.equal(await ask('¿abrís sábados y domingos?'), 'Los sábados abrimos de 09:00 a 14:00 y de 16:30 a 20:00. Los domingos abrimos de 09:30 a 14:00.');
+  assert.equal(await ask('os domingos abrides?'), 'Os domingos abrimos de 09:30 a 14:00.');
+  assert.match(await ask('¿abrís el domingo?'), /el domingo 18 de octubre abrimos de 09:30 a 14:00/);
+  assert.equal(await ask('¿Estáis abiertos el día de Navidad?'), 'El viernes 25 de diciembre es festivo y cerramos.');
+  assert.match(await ask('¿abrís en nochebuena?'), /el jueves 24 de diciembre abrimos/);
+  assert.equal(await ask('cando abrides mañá?'), 'Mañá abrimos de 09:00 a 14:00 e de 16:30 a 20:00.');
+  // Tras hablar del horario, «¿y los lunes?» o «¿y en Navidad?» siguen siendo del horario.
+  const follow = await talk(['¿Qué días abrís?', '¿Y los lunes?', '¿Y el día de Navidad?']);
+  assert.equal(texts(follow[1]), 'Los lunes cerramos.');
+  assert.equal(texts(follow[2]), 'El viernes 25 de diciembre es festivo y cerramos.');
 });
 
 test('varias preguntas en un mensaje se contestan todas', async () => {
@@ -335,6 +418,12 @@ test('mesa: un día cerrado no se acepta', async () => {
   const [out] = await talk(['mesa para 3 el lunes'], { found: rest });
   assert.match(texts(out), /no abrimos/);
   assert.equal(out.request, null);
+  // Cenar un día que solo se sirve a mediodía: no es que esté lleno, es que no hay servicio.
+  const [, dinner] = await talk(['quiero cenar el domingo', '2'], { found: restaurante() });
+  assert.match(texts(dinner), /^El domingo 18 de octubre por la noche no hay servicio \(ese día, 13:00–16:00\)\./);
+  // «A mediodía» en un local que abre a las 13:00 es el turno de comidas, no las 12:00.
+  const [lunch] = await talk(['mesa para 2 mañana a mediodía'], { found: restaurante() });
+  assert.doesNotMatch(texts(lunch), /12:00 no hay servicio/);
 });
 
 test('mesa: una pregunta de horario dentro de la reserva se contesta y la reserva sigue', async () => {
@@ -355,4 +444,12 @@ test('cita: el servicio ambiguo se aclara', async () => {
   const log = await talk(['quiero un corte', { type: 'pick', item_id: 'corte-hombre' }], { found: pelu });
   assert.equal(chips(log[0]).length, 2);
   assert.equal(log[1].state.booking.services[0], 'corte-hombre');
+  // Sin ejemplo propio en los datos, la pregunta por el servicio no presta el de otro negocio.
+  const [which] = await talk(['quiero cita mañana'], { found: pelu });
+  assert.match(texts(which), /¿Qué te gustaría reservar\? Puedes escribirlo o elegir uno\./);
+  // Una tarde en la que no se abre se explica, y la duración de un servicio sale del catálogo.
+  const [afternoon] = await talk(['quiero cita para un tinte de raíz el sábado por la tarde'], { found: pelu });
+  assert.match(texts(afternoon), /^El sábado 17 de octubre por la tarde no abrimos \(ese día, 09:30–15:00\)\./);
+  const [long] = await talk(['¿cuánto tarda un tinte de raíz?'], { found: pelu });
+  assert.match(texts(long), /^Tinte de raíz: unos 75 minutos/);
 });

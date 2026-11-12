@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { chatTurn, conversation, latestConversation } from '../biz/flow.mjs';
+import { handleBiz } from '../biz/routes.mjs';
 import {
   agenda, slotsPreview, staffAct, staffList,
 } from '../biz/staff.mjs';
@@ -25,6 +27,14 @@ const say = (session, caseId, text) => chatTurn({ slug, session, caseId, text, n
 const press = (session, caseId, action, label) => chatTurn({ slug, session, caseId, action, label, now: NOW });
 const act = (session, requestId, action, extra = {}) => staffAct({ slug, session, requestId, action, now: NOW, ...extra });
 const rows = async (sql, id) => (await pool.query(sql, [id])).rows;
+
+// La misma petición por la ruta HTTP (sin abrir un puerto): ahí está el cerrojo que pone en fila los turnos
+// y las decisiones de un mismo visitante.
+const route = (method, url, body) => new Promise((resolve, reject) => {
+  const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { method });
+  const parsed = new URL(url, 'http://127.0.0.1');
+  handleBiz({ req, url: parsed, path: parsed.pathname, send: (status, payload) => resolve({ status, payload }) }).catch(reject);
+});
 
 async function placeOrder(session) {
   let r = await say(session, undefined, 'dos palmeras para el sábado a las 11 a nombre de Iria, teléfono 655444333');
@@ -110,6 +120,24 @@ test('una solicitud ya resuelta no se decide dos veces', async () => {
   await act(session, sent.request.id, 'accept');
   await assert.rejects(act(session, sent.request.id, 'accept'), { status: 409 });
   await assert.rejects(act(session, sent.request.id, 'deny'), { status: 409 });
+  // Dos «Confirmar» a la vez (doble pulsación): vale una sola, con una sola aprobación.
+  const twice = newSession();
+  const order = await placeOrder(twice);
+  const accept = { session: twice, request_id: order.request.id, action: 'accept' };
+  const both = await Promise.all([route('POST', `/biz/${slug}/staff/act`, accept), route('POST', `/biz/${slug}/staff/act`, accept)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await rows("SELECT id FROM approvals WHERE case_id = $1 AND decision = 'approve'", order.case_id)).length, 1);
+  // Un envío que se reintenta con el mismo identificador (la red falló a la vuelta) no se atiende otra vez.
+  const again = newSession();
+  const turn = randomBytes(8).toString('hex');
+  const body = { session: again, text: 'dos palmeras', turn };
+  const [a, b] = await Promise.all([route('POST', `/biz/${slug}/chat`, body), route('POST', `/biz/${slug}/chat`, body)]);
+  assert.equal(a.payload.user.id, b.payload.user.id);
+  assert.deepEqual([a.payload.mode, b.payload.mode].filter((m) => m === 'replay').length, 1);
+  const retry = await chatTurn({ slug, session: again, caseId: a.payload.case_id, text: 'dos palmeras', turnId: turn, now: NOW });
+  assert.equal(retry.mode, 'replay');
+  assert.deepEqual(retry.replies.map((r) => r.id), (a.payload.mode === 'replay' ? b : a).payload.replies.map((r) => r.id));
+  assert.equal((await rows("SELECT id FROM messages WHERE case_id = $1 AND role = 'user'", a.payload.case_id)).length, 1);
 });
 
 test('proponer otra hora y aceptarla mueve el pedido y su tarjeta', async () => {
@@ -229,6 +257,14 @@ test('tras cerrar, un mensaje nuevo abre otro expediente', async () => {
   const next = await say(session, sent.case_id, '¿a qué hora cerráis?');
   assert.notEqual(next.case_id, sent.case_id);
   assert.equal((await latestConversation({ slug, session })).case_id, next.case_id);
+  // Cada pregunta contestada cierra su expediente, pero la conversación sigue: la siguiente sabe de qué se hablaba.
+  const asker = newSession();
+  const hours = await say(asker, undefined, '¿Qué días abrís?');
+  const follow = await say(asker, hours.case_id, '¿Y los lunes?');
+  assert.notEqual(follow.case_id, hours.case_id);
+  assert.equal(follow.replies[0].text, 'Los lunes cerramos.');
+  const holiday = await say(asker, follow.case_id, '¿Y el día de Navidad?');
+  assert.equal(holiday.replies[0].text, 'El viernes 25 de diciembre es festivo y cerramos.');
 });
 
 test('lo que pide el visitante aparece en su agenda y resta huecos', async () => {
@@ -300,6 +336,13 @@ test('un botón manipulado no cuela una tarjeta', async () => {
   let r = await say(session, undefined, 'dos palmeras para el sábado a las 11 a nombre de Iria, teléfono 655444333');
   r = await press(session, r.case_id, { type: 'notes', value: `tarjeta ${CARD}` }, `tarjeta ${CARD}`);
   assert.ok(!(await everything(r.case_id)).includes('4111'));
+  // Tampoco la etiqueta del botón con el que se acepta otra hora.
+  const other = newSession();
+  const sent = await placeOrder(other);
+  const slot = slotsPreview({ slug, ymd: '2026-10-17', now: NOW }).slots.find((s) => s.time !== '11:00');
+  await act(other, sent.request.id, 'change', { ymd: '2026-10-17', time: slot.time });
+  await press(other, sent.case_id, { type: 'change_accept' }, `vale, mi tarjeta es ${CARD}`);
+  assert.ok(!(await everything(sent.case_id)).includes('4111'));
 });
 
 test('el nivel de datos personales del expediente sale del mensaje original', async () => {

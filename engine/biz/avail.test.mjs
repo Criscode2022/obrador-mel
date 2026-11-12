@@ -18,6 +18,11 @@ test('horario del obrador: abierto, cerrado y festivos', () => {
   assert.deepEqual(dayRanges(mel, '2026-12-25'), []); // Navidad
   assert.deepEqual(nextOpening(mel, new Date('2026-10-15T13:00:00Z')), { ymd: '2026-10-15', min: 16 * 60 + 30 });
   assert.deepEqual(nextOpening(mel, new Date('2026-10-18T18:00:00Z')), { ymd: '2026-10-20', min: 9 * 60 }); // tras el domingo, el martes
+  // Los festivos se repiten cada año: no caducan cuando pasa el año en que se escribieron.
+  for (const ymd of ['2027-12-25', '2031-01-01', '2040-01-06']) assert.deepEqual(dayRanges(mel, ymd), [], ymd);
+  // Un día suelto (`closed_dates`) sigue valiendo, y solo para ese año.
+  assert.deepEqual(dayRanges(rest, '2026-12-25'), []);
+  assert.notDeepEqual(dayRanges(rest, '2027-12-25'), []);
 });
 
 test('recogida: respeta la preparación y el plazo del producto', () => {

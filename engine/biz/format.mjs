@@ -33,6 +33,17 @@ export function listJoin(items, lang = 'es') {
   return `${xs.slice(0, -1).join(', ')} ${L(lang, 'y', 'e')} ${xs[xs.length - 1]}`;
 }
 
+// «por la tarde», «a mediodía»: la parte del día que pidió la persona, dicha en su idioma.
+export function partLabel(part, lang = 'es') {
+  return {
+    morning: L(lang, 'por la mañana', 'pola mañá'),
+    afternoon: L(lang, 'por la tarde', 'pola tarde'),
+    night: L(lang, 'por la noche', 'pola noite'),
+    dinner: L(lang, 'por la noche', 'pola noite'),
+    lunch: L(lang, 'a mediodía', 'ao mediodía'),
+  }[part] ?? '';
+}
+
 export function weekRows(biz, lang = 'es') {
   const order = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   const names = {

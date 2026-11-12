@@ -47,9 +47,16 @@ export function isoAt(ymd, min) {
 
 export const fmtTime = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
 
+// ¿Cierra ese día por fecha? `closed_dates` son días sueltos («2026-12-25») y `closed_days` se repiten cada
+// año («12-25»): así el festivo no caduca cuando pasa el año que se escribió.
+export function isClosedDate(biz, ymd) {
+  const day = String(ymd);
+  return (biz.closed_dates ?? []).includes(day) || (biz.closed_days ?? []).includes(day.slice(5));
+}
+
 // Rangos abiertos del día en minutos [[inicio, fin]]. Vacío si cierra ese día.
 export function dayRanges(biz, ymd) {
-  if ((biz.closed_dates ?? []).includes(ymd)) return [];
+  if (isClosedDate(biz, ymd)) return [];
   return (biz.hours?.[weekdayKey(ymd)] ?? []).map(([a, b]) => [toMin(a), toMin(b)]);
 }
 
@@ -168,7 +175,7 @@ export function eligibleResources(cfg, serviceIds, resourceId = null) {
 }
 
 function resourceRanges(biz, res, ymd) {
-  if ((biz.closed_dates ?? []).includes(ymd)) return [];
+  if (isClosedDate(biz, ymd)) return [];
   return (res.hours?.[weekdayKey(ymd)] ?? []).map(([a, b]) => [toMin(a), toMin(b)]);
 }
 
@@ -265,6 +272,16 @@ export function firstPickup(biz, { now = new Date(), leadMinutes = null, own = [
     if (av.slots.length) return { ymd, ...av.slots[0], slots: av.slots };
   }
   return null;
+}
+
+// ¿Cae esa hora en la parte del día que se pidió («por la tarde», «para cenar»)?
+export function inDayPart(part, min) {
+  if (!part) return true;
+  if (part === 'morning') return min < 13 * 60;
+  if (part === 'lunch') return min >= 12 * 60 && min < 17 * 60;
+  if (part === 'afternoon') return min >= 15 * 60;
+  if (part === 'dinner' || part === 'night') return min >= 19 * 60 + 30;
+  return true;
 }
 
 // Los n huecos más cercanos a una hora pedida, sin repetir y ordenados por hora.

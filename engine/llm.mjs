@@ -7,6 +7,17 @@ function ollamaBase() {
   return (readEnv().OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
 }
 
+// fetch con plazo: si Ollama se queda colgado (un modelo cargándose, la máquina sin memoria), la llamada falla
+// a los `ms` y quien llama usa su plan B, en vez de retener la petición sin fin.
+async function fetchIn(ms, what, url, init) {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') throw new Error(`${what}: sin respuesta en ${ms} ms`);
+    throw err;
+  }
+}
+
 export function chatModel() {
   return readEnv().OLLAMA_CHAT_MODEL || 'qwen3.5:9b-mlx';
 }
@@ -15,10 +26,11 @@ export function embedModel() {
   return readEnv().OLLAMA_EMBED_MODEL || 'nomic-embed-text';
 }
 
-export async function ollamaEmbed(text) {
+// `timeoutMs`: en una conversación se pasa corto (la búsqueda sigue por palabras si no llega); al indexar, más largo.
+export async function ollamaEmbed(text, { timeoutMs = 20000 } = {}) {
   const model = embedModel();
   const base = ollamaBase();
-  let res = await fetch(`${base}/api/embed`, {
+  let res = await fetchIn(timeoutMs, 'ollama embed', `${base}/api/embed`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model, input: text, keep_alive: '10m' }),
@@ -28,7 +40,7 @@ export async function ollamaEmbed(text) {
     const vector = data.embeddings?.[0];
     if (Array.isArray(vector) && vector.length) return { model, vector };
   }
-  res = await fetch(`${base}/api/embeddings`, {
+  res = await fetchIn(timeoutMs, 'ollama embed', `${base}/api/embeddings`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model, prompt: text, keep_alive: '10m' }),

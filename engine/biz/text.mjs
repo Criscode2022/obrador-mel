@@ -27,6 +27,24 @@ export function singular(word) {
   return word;
 }
 
+// Raíz aproximada de una palabra para BUSCAR en los documentos: «cambiar», «cambio» y «cambios» son la misma;
+// «cancelar», «cancelo» y «cancelación» también. Solo quita terminaciones si quedan al menos cuatro letras, así
+// que las palabras cortas («mesa», «mes», «pago») se quedan como están. No se usa para leer pedidos.
+const ENDINGS = [
+  'aciones', 'amientos', 'imientos', 'amiento', 'imiento', 'acion', 'icion', 'adores', 'adoras', 'ador', 'adora',
+  'aremos', 'eremos', 'iremos', 'asteis', 'isteis', 'abamos', 'ariais', 'ieron', 'ando', 'iendo', 'aron', 'aban',
+  'amos', 'emos', 'imos', 'ados', 'adas', 'idos', 'idas', 'ais', 'eis', 'ado', 'ada', 'ido', 'ida',
+  'ar', 'er', 'ir', 'an', 'en', 'as', 'es', 'os', 'o', 'a', 'e',
+];
+export function searchStem(word) {
+  const w = singular(word);
+  if (w.length < 5 || /\d/.test(w)) return w;
+  for (const end of ENDINGS) {
+    if (w.endsWith(end) && w.length - end.length >= 4) return w.slice(0, -end.length);
+  }
+  return w;
+}
+
 function trigrams(text) {
   const t = `  ${normalize(text)} `;
   const out = new Set();

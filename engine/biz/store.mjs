@@ -19,6 +19,7 @@ const CAPABILITIES = new Set(['info', 'booking', 'order']);
 const MODES = new Set(['tables', 'staff']);
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const MMDD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 export const toMin = (hhmm) => {
   const [h, m] = String(hhmm).split(':').map(Number);
@@ -114,6 +115,10 @@ export function validateBusiness(b, dirName = b?.slug) {
   }
   if (!DAYS.some((d) => b.hours?.[d]?.length)) bad('el horario no tiene ningún día abierto');
   for (const d of b.closed_dates ?? []) if (!YMD.test(d)) bad(`fecha de cierre inválida «${d}»`);
+  for (const d of b.closed_days ?? []) if (!MMDD.test(d)) bad(`día de cierre anual inválido «${d}» (MM-DD)`);
+  for (const key of ['allergen_note']) {
+    if (b[key] != null && (!b[key].es || !b[key].gl)) bad(`«${key}» necesita es y gl`);
+  }
 
   const g = b.assistant?.greeting;
   if (!g?.es || !g?.gl) bad('assistant.greeting necesita es y gl');
@@ -269,6 +274,50 @@ export function datasetProblems() {
   return load(true).problems;
 }
 
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DAY_WORDS = { 1: 'un', 2: 'dos', 3: 'tres', 4: 'cuatro', 5: 'cinco', 6: 'seis', 7: 'siete', 10: 'diez', 15: 'quince' };
+
+// Los documentos de un negocio tienen que decir lo mismo que sus datos. El motor calcula con los datos (horario,
+// plazos, precios) y el modelo redacta con los documentos: si se separan, el asistente se contradice según por
+// dónde vaya la pregunta. No impide cargar el negocio; se ve en /biz/problems y lo comprueban las pruebas.
+export function consistencyWarnings(business, catalog) {
+  if (business.kind === 'portfolio') return [];
+  const out = [];
+  const warn = (msg) => out.push(`${business.slug}: ${msg}`);
+  const kb = business.kb.flatMap((d) => d.sections.map((x) => `${x.heading}. ${x.text}`)).join('\n');
+  const plain = normalize(kb);
+  for (const day of DAYS) {
+    for (const range of business.hours?.[day] ?? []) {
+      for (const t of range) if (!kb.includes(t.replace(/^0/, ''))) warn(`la hora ${t} del horario (${day}) no aparece en kb/`);
+    }
+  }
+  for (const d of business.closed_days ?? []) {
+    const [mm, dd] = d.split('-').map(Number);
+    if (!new RegExp(`\\b${dd}\\b[^.]*\\bde ${MONTHS[mm - 1]}`).test(plain)) warn(`el cierre del ${dd} de ${MONTHS[mm - 1]} no aparece en kb/`);
+  }
+  for (const item of catalog.items) {
+    const hours = item.lead_hours ?? 0;
+    if (hours < 24) continue;
+    const days = hours / 24;
+    const asDays = Number.isInteger(days) && new RegExp(`\\b(?:${days}|${DAY_WORDS[days] ?? '§'}) dias?\\b`).test(plain);
+    if (!plain.includes(`${hours} horas`) && !asDays) warn(`el plazo de «${item.name}» (${hours} h) no aparece en kb/`);
+  }
+  for (const [group, opt] of Object.entries(catalog.options ?? {})) {
+    for (const choice of opt.choices ?? []) {
+      if (!choice.delta) continue;
+      const euros = choice.delta.toFixed(2).replace('.', ',');
+      if (!kb.includes(`${euros} €`) && !kb.includes(`${String(choice.delta).replace('.', ',')} €`)) warn(`el suplemento de ${group}/${choice.id} (${euros} €) no aparece en kb/`);
+    }
+  }
+  if (business.phone && !kb.includes(business.phone)) warn(`el teléfono ${business.phone} no aparece en kb/`);
+  if (business.email && !kb.includes(business.email)) warn(`el correo ${business.email} no aparece en kb/`);
+  return out;
+}
+
+export function datasetWarnings() {
+  return [...load(true).list.values()].flatMap(({ business, catalog }) => consistencyWarnings(business, catalog));
+}
+
 export function validSlug(slug) {
   return /^[a-z0-9-]{2,40}$/.test(String(slug || ''));
 }
@@ -318,6 +367,7 @@ export function publicProfile(slug) {
     capabilities: b.capabilities,
     hours: b.hours,
     closed_dates: b.closed_dates ?? [],
+    closed_days: b.closed_days ?? [],
     assistant: b.assistant,
     booking: b.booking
       ? {

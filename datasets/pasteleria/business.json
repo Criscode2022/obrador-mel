@@ -19,7 +19,11 @@
     "sat": [["09:00", "14:00"], ["16:30", "20:00"]],
     "sun": [["09:30", "14:00"]]
   },
-  "closed_dates": ["2026-12-25", "2027-01-01", "2027-01-06"],
+  "closed_days": ["12-25", "01-01", "01-06"],
+  "allergen_note": {
+    "es": "El obrador trabaja con harina de trigo, frutos secos, huevo, lácteos y soja en el mismo espacio: no podemos garantizar la ausencia total de trazas.",
+    "gl": "O obradoiro traballa con fariña de trigo, froitos secos, ovo, lácteos e soia no mesmo espazo: non podemos garantir a ausencia total de trazas."
+  },
   "assistant": {
     "tone": "dulce pero claro, con ganas de ayudar",
     "greeting": {

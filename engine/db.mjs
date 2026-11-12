@@ -13,6 +13,18 @@ export const pool = new pg.Pool({
   password: env.POSTGRES_PASSWORD || 'obrador',
   database: env.POSTGRES_DB || 'obrador',
   max: 8,
+  // Con Postgres caído, una petición falla en segundos en vez de quedarse esperando una conexión para siempre.
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 30000,
+  // Ninguna consulta del motor tarda tanto: si una se atasca, se corta en vez de retener la conexión.
+  statement_timeout: 20000,
+});
+
+// Cuando Postgres corta una conexión que estaba en reposo (un reinicio del contenedor), el pool emite «error».
+// Sin nadie escuchando, Node lo trata como excepción sin capturar y el motor se cierra entero. Se anota y se
+// sigue: el pool descarta esa conexión y abre otra en la siguiente consulta.
+pool.on('error', (err) => {
+  process.stderr.write(`${new Date().toISOString()} postgres: conexión en reposo perdida (${err?.message ?? err})\n`);
 });
 
 // Dónde se escribe el markdown de cierre de cada expediente.

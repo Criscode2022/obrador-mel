@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  clamp, hash01, normalize, pad2, similarity, singular, toNumber,
+  clamp, hash01, normalize, pad2, searchStem, similarity, singular, toNumber,
 } from './text.mjs';
 
 test('normalizar quita tildes y mayúsculas, también en gallego', () => {
@@ -22,6 +22,12 @@ test('singular aproximado para comparar con la carta', () => {
   assert.equal(singular('macarons'), 'macaron');
   assert.equal(singular('panes'), 'pan');
   assert.equal(singular('gas'), 'gas');
+  // Para BUSCAR en los documentos se compara la raíz: cambiar, cambio y cambios son la misma palabra.
+  assert.equal(searchStem('cambiar'), searchStem('cambios'));
+  assert.equal(searchStem('cancelo'), searchStem('cancelaciones'));
+  assert.equal(searchStem('encargar'), searchStem('encargo'));
+  // Las palabras cortas no se tocan: «mesa» no es «mes».
+  assert.notEqual(searchStem('mesa'), searchStem('mes'));
 });
 
 test('el parecido entre palabras sirve para las erratas', () => {

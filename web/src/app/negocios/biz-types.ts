@@ -49,6 +49,7 @@ export interface BizProfile {
   capabilities: Capability[];
   hours: Record<string, HourRange[]>;
   closed_dates: string[];
+  closed_days?: string[];
   assistant: {
     tone?: string;
     greeting: { es: string; gl: string };

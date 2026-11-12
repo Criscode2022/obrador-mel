@@ -50,8 +50,40 @@ async function staffStep(step, session, caseId, expect, problems, tag) {
     body.date = target.data.ymd;
     body.time = pick.time;
   }
-  const res = await post(`/biz/${SLUG}/staff/act`, body);
+  let res;
+  if (step.twice) {
+    // Dos pulsaciones a la vez sobre la misma solicitud: vale una sola; la otra recibe un 409.
+    const both = await Promise.allSettled([post(`/biz/${SLUG}/staff/act`, body), post(`/biz/${SLUG}/staff/act`, body)]);
+    const ok = both.filter((r) => r.status === 'fulfilled');
+    if (ok.length !== 1) problems.push(`${tag}: ${ok.length} de 2 confirmaciones simultáneas salieron bien (debe ser 1)`);
+    if (!both.some((r) => r.status === 'rejected' && / 409: /.test(String(r.reason?.message)))) problems.push(`${tag}: la segunda confirmación no recibió un 409`);
+    res = ok[0]?.value ?? {};
+  } else {
+    res = await post(`/biz/${SLUG}/staff/act`, body);
+  }
   if (expect.status && res.status !== expect.status) problems.push(`${tag}: estado ${res.status} ≠ ${expect.status}`);
+}
+
+// Un paso del visitante, como lo manda la web: con su identificador de envío. «race» lo manda dos veces a la
+// vez (doble pulsación) y «again» lo reintenta después (la red falló a la vuelta): en los dos casos se atiende
+// una sola vez y la respuesta es la misma.
+async function chatStep(step, body, problems, tag) {
+  let out;
+  if (step.race) {
+    const [a, b] = await Promise.all([post(`/biz/${SLUG}/chat`, body), post(`/biz/${SLUG}/chat`, body)]);
+    if (a.user.id !== b.user.id) problems.push(`${tag}: los dos envíos simultáneos guardaron dos mensajes distintos`);
+    if ([a.mode, b.mode].filter((m) => m === 'replay').length !== 1) problems.push(`${tag}: modos ${a.mode}/${b.mode}: uno debía ser la repetición`);
+    out = a.mode === 'replay' ? b : a;
+  } else {
+    out = await post(`/biz/${SLUG}/chat`, body);
+  }
+  if (step.again) {
+    const again = await post(`/biz/${SLUG}/chat`, body);
+    if (again.mode !== 'replay') problems.push(`${tag}: el reintento se atendió de nuevo (modo ${again.mode})`);
+    if (again.user.id !== out.user.id || again.replies.map((r) => r.id).join() !== out.replies.map((r) => r.id).join()) problems.push(`${tag}: el reintento no devolvió la misma respuesta`);
+    if (again.request?.total_cents !== out.request?.total_cents) problems.push(`${tag}: el reintento cambió la solicitud`);
+  }
+  return out;
 }
 
 function checkTurn(out, expect, problems, tag) {
@@ -82,10 +114,10 @@ async function run(fixture) {
       await staffStep(step, session, caseId, expect, problems, tag);
       continue;
     }
-    const body = { session, case_id: caseId ?? undefined };
+    const body = { session, case_id: caseId ?? undefined, turn: randomBytes(8).toString('hex') };
     if (step.say) body.text = await fill(step.say);
     if (step.action) body.action = step.action;
-    const out = await post(`/biz/${SLUG}/chat`, body);
+    const out = await chatStep(step, body, problems, tag);
     caseId = out.case_id;
     checkTurn(out, expect, problems, tag);
   }

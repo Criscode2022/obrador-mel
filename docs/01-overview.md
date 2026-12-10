@@ -43,7 +43,7 @@ Si el modelo o la base de vectores se caen, la demo sigue funcionando: la búsqu
 | Motor       | Node 24 con módulos ES y `node:http`; una dependencia, `pg`                       |
 | Datos       | Postgres 16: expedientes, mensajes, solicitudes y su rastro                       |
 | Búsqueda    | Qdrant 1.19 para los vectores, más búsqueda por palabras en el propio motor       |
-| Modelo      | Ollama en local: `qwen3.5:9b-mlx` para responder, `nomic-embed-text` para embeber |
+| Modelo      | Bionic (LM Studio) en local, con su API compatible con OpenAI: `qwen4-35b-a3b-gsq-rco` para responder, `nomic-embed-text` v1.5 para embeber |
 | Servidor web | `web/serve.mjs`, Node sin dependencias: estáticos y una API de lista cerrada     |
 | Pruebas     | `node --test`, sin librerías de testing                                           |
 | CI          | GitHub Actions con un Postgres de servicio                                        |
@@ -55,7 +55,7 @@ Si el modelo o la base de vectores se caen, la demo sigue funcionando: la búsqu
 | Productos                        | 19, en 4 categorías                                   |
 | Idiomas del asistente            | Castellano y gallego                                  |
 | Trozos de conocimiento           | 46: 26 secciones, 19 productos y la ficha del local   |
-| Tests unitarios                  | 139 en 12 ficheros, en menos de medio segundo         |
+| Tests unitarios                  | 144 en 13 ficheros, en menos de medio segundo         |
 | Tests de integración             | 26 contra Postgres                                    |
 | Tests del servidor web           | 10 contra el proceso real                             |
 | Conversaciones de extremo a extremo | 32, por HTTP                                       |

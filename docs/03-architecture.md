@@ -28,7 +28,7 @@ engine/server.mjs (127.0.0.1:8790)
     └─ biz/staff.mjs      el panel: confirmar, rechazar, cerrar
          │                    │                    │
          ▼                    ▼                    ▼
-      Postgres              Qdrant               Ollama
+      Postgres              Qdrant               Bionic
       expedientes           vectores             embeddings y respuestas
 ```
 
@@ -72,7 +72,7 @@ El proceso del motor no guarda nada de una conversación entre turnos: cada turn
 | Lectura       | `text`, `when`, `dates`, `nlu`, `orders`, `pii`               | No                            |
 | Cálculo       | `avail`, `format`, `info`                                     | No                            |
 | Conversación  | `ctx`, `dialog`, `ordering`, `booking`                        | No: el conocimiento se inyecta |
-| Conocimiento  | `kb`, `llm`                                                   | Qdrant y Ollama               |
+| Conocimiento  | `kb`, `llm`                                                   | Qdrant y Bionic               |
 | Expediente    | `flow`, `persist`, `staff`, `calendar`                        | Postgres                      |
 | HTTP          | `routes`, `server`                                            | Escucha                       |
 
@@ -82,12 +82,12 @@ Lo más importante de esta tabla es la columna de la derecha. `turn()`, la funci
 
 | Si cae    | Qué pasa                                                                                 |
 | --------- | ---------------------------------------------------------------------------------------- |
-| Ollama    | La búsqueda sigue por palabras y la respuesta es el texto de la mejor sección            |
+| Bionic    | La búsqueda sigue por palabras y la respuesta es el texto de la mejor sección            |
 | Qdrant    | La búsqueda sigue por palabras; el modelo sigue redactando                               |
 | Postgres  | No hay servicio: `GET /health` devuelve 503 y el chat, un error                          |
 | El motor  | La web sigue en pie; el chat dice que no hay conexión y ofrece reintentar                 |
 
-Los encargos y las preguntas de horario, precio, raciones y alérgenos no dependen ni de Ollama ni de Qdrant. La integración continua lo aprovecha: corre 31 de las 32 conversaciones sin modelo.
+Los encargos y las preguntas de horario, precio, raciones y alérgenos no dependen ni del modelo ni de Qdrant. La integración continua lo aprovecha: corre 31 de las 32 conversaciones sin modelo.
 
 ## La web
 

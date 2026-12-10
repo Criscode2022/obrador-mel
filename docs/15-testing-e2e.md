@@ -62,7 +62,7 @@ Además, si una conversación se confirma, el runner comprueba que el expediente
 
 ## Sin modelo
 
-Con `EVAL_NO_MODEL=1` se saltan las conversaciones marcadas con `"model": true`, y el resto pasan con Ollama y Qdrant apagados. Solo una necesita de verdad el modelo: «¿Puedo llevar una tarta en el coche una hora?», porque la mejor sección por palabras es la de aparcar, y hay que leer el contexto para contestar bien.
+Con `EVAL_NO_MODEL=1` se saltan las conversaciones marcadas con `"model": true`, y el resto pasan con el modelo y Qdrant apagados. Solo una necesita de verdad el modelo: «¿Puedo llevar una tarta en el coche una hora?», porque la mejor sección por palabras es la de aparcar, y hay que leer el contexto para contestar bien.
 
 Esas 31 conversaciones son las que corren en la integración continua.
 

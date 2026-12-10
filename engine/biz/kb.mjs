@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readEnv, root } from '../config.mjs';
-import { embedModel, ollamaComplete, ollamaEmbed } from '../llm.mjs';
+import { complete as modelComplete, embed, embedModel } from '../llm.mjs';
 import { dayRanges, nowMinutes, rangesLabel, todayYmd } from './avail.mjs';
 import { getBusiness } from './store.mjs';
 import { normalize, singular } from './text.mjs';
@@ -140,7 +140,7 @@ export async function ingestBusiness(slug) {
   const points = [];
   let size = 0;
   for (const c of chunks) {
-    const { vector } = await ollamaEmbed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
+    const { vector } = await embed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
     size = vector.length;
     points.push({ id: c.id, vector, payload: { slug, source: c.source, title: c.title, heading: c.heading, kind: c.kind, text: c.text } });
   }
@@ -212,7 +212,8 @@ export function lexical(slug, chunks, query) {
 
 async function vectorHits(slug, query, limit = 8) {
   await ensureIngested(slug);
-  const { vector } = await ollamaEmbed(`search_query: ${query}`);
+  // Un embedding tarda milisegundos: si el modelo no contesta en 4 s, la búsqueda sigue por palabras.
+  const { vector } = await embed(`search_query: ${query}`, { timeoutMs: 4000 });
   const name = collectionOf(slug);
   let res = await qdrant('POST', `/collections/${name}/points/query`, { query: vector, limit, with_payload: true });
   if (res.ok) return ((await res.json()).result?.points ?? []);
@@ -315,7 +316,7 @@ function excerpt(text, max = 2) {
 }
 
 // -> { text, no_data, fallback, model, tokens_in, tokens_out, ms, reason, unsupported }
-export async function answerFromKb({ biz, slug, text, lang = 'es', hits, history = [], now = new Date(), complete = ollamaComplete }) {
+export async function answerFromKb({ biz, slug, text, lang = 'es', hits, history = [], now = new Date(), complete = modelComplete }) {
   const best = hits[0];
   if (!best || best.score < NO_DATA_SCORE) return { text: '', no_data: true, fallback: false, reason: 'sin contexto suficiente', ms: 0 };
   const usable = hits.filter((h) => h.score >= Math.max(NO_DATA_SCORE, best.score * 0.45)).slice(0, 4);

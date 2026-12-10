@@ -11,7 +11,7 @@ Cómo saber si todo va bien y qué hacer cuando no.
 ```bash
 curl -s http://127.0.0.1:8790/health     # el motor y Postgres
 curl -s http://127.0.0.1:56333/readyz    # Qdrant
-curl -s http://127.0.0.1:11434/api/tags  # Ollama y sus modelos
+curl -s http://127.0.0.1:1235/v1/models  # Bionic y sus modelos
 curl -s http://127.0.0.1:8790/biz/problems   # errores en los datos
 docker compose ps                        # los contenedores
 ```
@@ -38,11 +38,10 @@ Cambia el puerto en `.env`: `POSTGRES_PORT`, `QDRANT_PORT` (y `QDRANT_URL`), `EN
 Es el plan B: el modelo no contestó o inventó una cifra. *Cómo lo ha comprobado* dice cuál de las dos, y queda en `router_decisions`.
 
 ```bash
-curl -s http://127.0.0.1:11434/api/tags
-ollama pull qwen3.5:9b-mlx      # si falta el modelo
+curl -s http://127.0.0.1:1235/v1/models   # Bionic y sus modelos
 ```
 
-En Linux o en un Mac Intel, usa `qwen3.5:9b` y pon `OLLAMA_CHAT_MODEL=qwen3.5:9b` en `.env`.
+Si Bionic contesta «Context size has been exceeded» o está ocupado, el motor lo intenta una vez más antes del plan B. El motivo queda en `router_decisions`.
 
 ### La búsqueda encuentra peor, y en *Cómo lo ha comprobado* pone «búsqueda por palabras»
 
@@ -50,13 +49,12 @@ Qdrant o los embeddings no responden.
 
 ```bash
 curl -s http://127.0.0.1:56333/readyz
-ollama pull nomic-embed-text
 ./scripts/ingest.sh
 ```
 
 ### La primera pregunta tarda mucho
 
-El modelo se estaba cargando. Se queda en memoria 10 minutos desde la última petición. Abrir el chat lo carga, pero en una máquina lenta puede no llegar a tiempo. Si el modelo pasa de 14 segundos, se usa el plan B y el motor no se queda colgado.
+Bionic estaba ocupado con otra app, o cargando el modelo de los embeddings (abrir el chat lo carga). Si el modelo pasa de 14 segundos, se usa el plan B y el motor no se queda colgado.
 
 ### He cambiado la carta y el asistente sigue con lo de antes
 

@@ -53,7 +53,7 @@ Se calcula con el mensaje original, antes de tapar, para que un DNI cuente como 
 
 ### Nada sale de la máquina
 
-El modelo y los embeddings corren en local con Ollama. No hay analítica, ni fuentes de terceros, ni scripts externos.
+El modelo y los embeddings corren en local con Bionic (LM Studio). No hay analítica, ni fuentes de terceros, ni scripts externos.
 
 ## Pagos
 

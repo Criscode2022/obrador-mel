@@ -18,7 +18,7 @@ Levanta un Postgres 16 como servicio en el mismo puerto que usa en local (55432)
 | `npm run test:integration`             | Un fallo en el recorrido, en el aislamiento o en la privacidad |
 | Conversaciones, sin modelo ni Qdrant   | Un fallo por HTTP, o algo que dependa del modelo sin deber    |
 
-El último paso arranca el motor con Ollama y Qdrant apuntando a un puerto cerrado y pasa 31 de las 32 conversaciones. Que pasen sin modelo es parte de lo que se prueba: los encargos no pueden depender de la pieza que más puede fallar.
+El último paso arranca el motor con el modelo y Qdrant apuntando a un puerto cerrado y pasa 31 de las 32 conversaciones. Que pasen sin modelo es parte de lo que se prueba: los encargos no pueden depender de la pieza que más puede fallar.
 
 ## `web`
 

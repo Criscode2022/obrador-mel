@@ -10,8 +10,8 @@ Obrador Mel is the website of a fictional bakery in Santiago de Compostela, with
 
 - The app type is `spa`, and it applies only to `web/`: a classic Angular 22 single-page app (zoneless, signals). In production `web/serve.mjs` serves it and puts a closed API in front of the engine: allow-listed routes and rate limits. Run Angular commands inside `web/`, for example `npm --prefix web start`.
 - `engine/` is the conversation engine, in plain JavaScript ES modules on Node 24, not Angular. AGENTS.md's Angular rules and the Angular skills don't apply there. Its one runtime dependency is `pg`; keep it that way unless the user asks.
-- The engine computes prices, opening hours and availability from the data. The local model (Ollama) only words answers from the sources the engine hands it, and every price, time and lead time it mentions is checked against those sources. Keep the model out of decisions.
-- The assistant must keep working without the model: if Ollama or Qdrant are down, search falls back to keywords and answers fall back to the source text.
+- The engine computes prices, opening hours and availability from the data. The local model (Bionic, LM Studio's app, through its OpenAI-compatible API on `127.0.0.1:1235`) only words answers from the sources the engine hands it, and every price, time and lead time it mentions is checked against those sources. Keep the model out of decisions.
+- The assistant must keep working without the model: if the model or Qdrant are down, search falls back to keywords and answers fall back to the source text.
 - Postgres 16 and Qdrant run in Docker (`compose.yaml`, started by `scripts/up.sh`). The browser never reaches the database; everything goes through the engine. PROJECT.md's rules for the Neon Data API, Neon Auth and RLS don't apply here.
 - What the engine writes can hold data from people who try the demo, which is why `output/` is gitignored. Tests check that a card number is never stored; keep them passing.
 

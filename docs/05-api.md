@@ -12,7 +12,7 @@ El motor escucha en `127.0.0.1:8790` y habla JSON. No lleva autenticación porqu
 | `POST /admin/ingest`                  | No                                    | Embeber el conocimiento en Qdrant      |
 | `GET /biz`                            | No                                    | Lista de negocios                      |
 | `GET /biz/problems`                   | No                                    | Errores de validación de los datos     |
-| `POST /biz/warm`                      | `POST /api/warm`                      | Cargar los modelos en memoria          |
+| `POST /biz/warm`                      | `POST /api/warm`                      | Cargar el modelo de embeddings         |
 | `GET /biz/:slug`                      | `GET /api/:slug`                      | Perfil público                         |
 | `GET /biz/:slug/slots`                | `GET /api/:slug/slots`                | Huecos libres de un día                |
 | `POST /biz/:slug/chat`                | `POST /api/:slug/chat`                | Un turno de conversación               |
@@ -166,7 +166,7 @@ Cuando no hay huecos, `ok` es `false` y `reason` dice por qué: `past`, `closed`
 Embebe el conocimiento de todos los negocios. Es idempotente: los trozos tienen ids estables.
 
 ```json
-{ "negocios": [{ "slug": "pasteleria", "collection": "kb_pasteleria", "chunks": 46, "dim": 768, "model": "nomic-embed-text" }], "problemas": [] }
+{ "negocios": [{ "slug": "pasteleria", "collection": "kb_pasteleria", "chunks": 46, "dim": 768, "model": "text-embedding-nomic-embed-text-v1.5" }], "problemas": [] }
 ```
 
 ## Errores

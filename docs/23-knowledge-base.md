@@ -33,10 +33,10 @@ Cada `## sección` de un markdown es un trozo citable. Una sección de más de 1
 
 ## Ingesta
 
-`ingestBusiness` embebe cada trozo con `nomic-embed-text` y lo guarda en una colección de Qdrant, `kb_pasteleria`, de 768 dimensiones con distancia coseno.
+`ingestBusiness` embebe cada trozo con `nomic-embed-text` v1.5 (servido por Bionic) y lo guarda en una colección de Qdrant, `kb_pasteleria`, de 768 dimensiones con distancia coseno.
 
 ```js
-const { vector } = await ollamaEmbed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
+const { vector } = await embed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
 ```
 
 El prefijo `search_document:` (y `search_query:` en las búsquedas) es lo que espera ese modelo. Si la colección no existe, la primera pregunta la crea: `ensureIngested` lo hace una sola vez, aunque lleguen varias a la vez.
@@ -73,7 +73,7 @@ const cosN = Math.max(0, Math.min(1, (cosine - COS_FLOOR) / 0.33));
 const score = degraded ? lex[i] : 0.6 * lex[i] + 0.4 * cosN;
 ```
 
-Si Qdrant o Ollama fallan, `degraded` es `true` y la nota es solo la de palabras. La búsqueda sigue funcionando, peor pero sin errores.
+Si Qdrant o el modelo fallan, `degraded` es `true` y la nota es solo la de palabras. La búsqueda sigue funcionando, peor pero sin errores.
 
 ## La respuesta
 
@@ -136,7 +136,7 @@ Cada respuesta del conocimiento lleva sus fuentes, que el chat enseña en *Cómo
 
 ```
 ok retrieve: 4 fuentes (Congelar 1, Cómo conservar una tarta 0.514, Tartas personalizadas 0.484, Tarta de queso 0.474)
-ok generate: qwen3.5:9b-mlx · 30 tokens · 1421 ms · cifras comprobadas
+ok generate: qwen4-35b-a3b-gsq-rco · 30 tokens · 1421 ms · cifras comprobadas
 ```
 
 Se citan todas las que recibió el modelo, porque cualquiera de ellas puede ser de donde sale la respuesta. Se guardan en `citations`, y cada llamada al modelo queda en `router_decisions` con sus tokens y la huella del prompt.

@@ -6,7 +6,7 @@ What a review checks in this repository, whether a person or an agent runs it. T
 
 - The assistant states a price, time, lead time, or availability that the data in `datasets/` doesn't give, or an order counts as confirmed before a person at the bakery confirms it.
 - A card number or other personal data is stored or logged: tests dump everything stored for a case and search it.
-- The assistant stops answering when Ollama or Qdrant is down, instead of falling back to keywords and the source text.
+- The assistant stops answering when the model (Bionic) or Qdrant is down, instead of falling back to keywords and the source text.
 - `web/serve.mjs` lets a route through that isn't on its allow list, or a rate limit stops applying.
 - A conversation in `evals/conversations.jsonl` that passed starts failing in `./scripts/eval.sh`.
 - `docs/` says something the code doesn't do. It is the case study cristiancode.dev publishes, so a wrong sentence there is public.

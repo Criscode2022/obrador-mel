@@ -30,7 +30,7 @@ Los mensajes de los clientes no salen de la máquina: ni al modelo ni a los embe
 
 ## Búsqueda híbrida, no solo vectores
 
-Los embeddings encuentran lo parecido en significado, pero fallan con las palabras exactas de un negocio pequeño: «San Clemente», «fondant». Las palabras, al revés. La puntuación final mezcla las dos (60 % palabras, 40 % vectores), y además la búsqueda por palabras funciona sin ningún servicio, lo que da un plan B natural cuando Qdrant o Ollama no están.
+Los embeddings encuentran lo parecido en significado, pero fallan con las palabras exactas de un negocio pequeño: «San Clemente», «fondant». Las palabras, al revés. La puntuación final mezcla las dos (60 % palabras, 40 % vectores), y además la búsqueda por palabras funciona sin ningún servicio, lo que da un plan B natural cuando Qdrant o el modelo no están.
 
 ## Ocupación sembrada
 

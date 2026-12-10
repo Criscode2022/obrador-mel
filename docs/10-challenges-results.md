@@ -59,7 +59,7 @@ La lección de la primera fila vale para todo el proyecto: una regla como «las 
 - Una web de pastelería completa, con un asistente que lleva un encargo de principio a fin en castellano y gallego.
 - El 100 % de los encargos pasa por una persona: no existe un camino en el código que confirme sin aprobación.
 - Entre 5 y 30 ms por turno sin modelo, y entre 1 y 2,5 s con el modelo cargado, en un Mac mini.
-- 139 tests unitarios, 26 de integración y 10 del servidor web, más 32 conversaciones de extremo a extremo, todos en verde. Los unitarios tardan menos de medio segundo.
+- 144 tests unitarios, 26 de integración y 10 del servidor web, más 32 conversaciones de extremo a extremo, todos en verde. Los unitarios tardan menos de medio segundo.
 - 31 de esas 32 conversaciones pasan sin modelo ni Qdrant: el negocio no depende de la parte que más puede fallar.
 - Bundle inicial de 268 kB (76 kB transferidos), con la página en un fragmento aparte de 97 kB.
 - Una sola dependencia en el motor.

@@ -15,10 +15,10 @@ Dos ficheros que prueban piezas reales juntas: el motor contra un Postgres de ve
 npm --prefix engine run test:integration
 ```
 
-Ollama y Qdrant apuntan a un puerto cerrado a propósito:
+El modelo y Qdrant apuntan a un puerto cerrado a propósito:
 
 ```js
-process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:9';
+process.env.LLM_BASE_URL = 'http://127.0.0.1:9';
 process.env.QDRANT_URL = 'http://127.0.0.1:9';
 ```
 

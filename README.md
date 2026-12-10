@@ -47,7 +47,7 @@ engine/server.mjs
     └─ staff.mjs    a person decides
          │              │             │
          ▼              ▼             ▼
-      Postgres        Qdrant        Ollama (local)
+      Postgres        Qdrant        Bionic (local)
 ```
 
 | Who decides        | What                                                                  |
@@ -61,13 +61,13 @@ A few things worth a look:
 
 - **The turn is a pure function.** `turn()` touches no database or network, so a whole conversation can be tested in milliseconds.
 - **No code path confirms an order.** Only `staffAct` can, and it requires a stored approval. This is structure, not a prompt.
-- **It survives without the model.** If Ollama or Qdrant go down, search falls back to keywords and answers fall back to the source text. 31 of the 32 end-to-end conversations pass with both off, and CI runs them that way.
+- **It survives without the model.** If the model or Qdrant go down, search falls back to keywords and answers fall back to the source text. 31 of the 32 end-to-end conversations pass with both off, and CI runs them that way.
 - **Privacy is tested where it matters.** Tests dump everything stored for a case and search it for the card number.
 - **One runtime dependency in the engine:** `pg`.
 
 ## Run it
 
-You need Node 24 and Docker. Ollama is optional: without it, search uses keywords only.
+You need Node 24 and Docker. The model is optional: without it, search uses keywords only.
 
 ```bash
 ./scripts/up.sh                # Postgres, Qdrant, engine dependencies and tables
@@ -84,8 +84,8 @@ npm --prefix web start         # the website, on http://127.0.0.1:4210
 Add the model for written answers:
 
 ```bash
-ollama pull qwen3.5:9b-mlx     # on Linux or Intel: qwen3.5:9b, and set it in .env
-ollama pull nomic-embed-text
+# Bionic (LM Studio) serving qwen4-35b-a3b-gsq-rco and nomic-embed-text v1.5 on 127.0.0.1:1235.
+# Any OpenAI-compatible server works: set LLM_BASE_URL, LLM_CHAT_MODEL and LLM_EMBED_MODEL in .env.
 ./scripts/ingest.sh
 ```
 
@@ -94,7 +94,7 @@ Try an order, then open **Panel del local** at the top right to confirm it.
 ## Tests
 
 ```bash
-npm --prefix engine test                   # 139 unit tests, nothing running
+npm --prefix engine test                   # 144 unit tests, nothing running
 npm --prefix engine run test:integration   # 26 tests against Postgres
 npm --prefix web test                      # 10 tests against the production server
 ./scripts/eval.sh                          # 32 conversations over HTTP
@@ -102,7 +102,7 @@ npm --prefix web test                      # 10 tests against the production ser
 
 ## Stack
 
-Angular 22 (zoneless, signals) · Node 24 · Postgres 16 · Qdrant · Ollama · GitHub Actions
+Angular 22 (zoneless, signals) · Node 24 · Postgres 16 · Qdrant · Bionic (LM Studio) · GitHub Actions
 
 ## Documentation
 

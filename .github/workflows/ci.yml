@@ -42,7 +42,7 @@ jobs:
       - name: Whole conversations, without the model or Qdrant
         env:
           EVAL_NO_MODEL: "1"
-          OLLAMA_BASE_URL: http://127.0.0.1:9
+          LLM_BASE_URL: http://127.0.0.1:9
           QDRANT_URL: http://127.0.0.1:9
         run: |
           node server.mjs &

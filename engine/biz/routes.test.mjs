@@ -4,7 +4,7 @@ import http from 'node:http';
 import { pool } from '../db.mjs';
 import { handleBiz } from './routes.mjs';
 
-process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:9'; // calentar el modelo no tiene que tocar uno de verdad
+process.env.LLM_BASE_URL = 'http://127.0.0.1:9'; // calentar el modelo no tiene que tocar uno de verdad
 
 const SESSION = 'a'.repeat(32);
 let server;

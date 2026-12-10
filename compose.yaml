@@ -1,4 +1,4 @@
-# Postgres y Qdrant para desarrollo. Ollama corre fuera de Docker, en la propia máquina.
+# Postgres y Qdrant para desarrollo. El modelo (Bionic) corre fuera de Docker, en la propia máquina.
 # Los puertos solo escuchan en 127.0.0.1 y no chocan con un Postgres o un Qdrant ya instalados.
 name: obrador-mel
 

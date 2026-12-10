@@ -4,7 +4,7 @@ title: Testing · unitarios
 
 # Testing · unitarios
 
-Funciones sin base de datos, sin red y sin procesos. 12 ficheros, 139 tests, menos de medio segundo.
+Funciones sin base de datos, sin red y sin procesos. 13 ficheros, 144 tests, menos de medio segundo.
 
 | Fichero                 | Tests | Cubre                                                                          |
 | ----------------------- | ----- | ------------------------------------------------------------------------------ |
@@ -17,11 +17,12 @@ Funciones sin base de datos, sin red y sin procesos. 12 ficheros, 139 tests, men
 | `biz/routes.test.mjs`   | 9     | Rutas por HTTP: validación, cuerpos enormes y JSON roto                        |
 | `biz/store.test.mjs`    | 8     | Validación de los datos del negocio y perfil público                           |
 | `pii.test.mjs`          | 6     | Tarjetas, DNI, resúmenes y nivel de datos personales                           |
+| `llm.test.mjs`          | 5     | Cliente del modelo: pensamiento vacío, un reintento y error claro             |
 | `biz/text.test.mjs`     | 6     | Normalización, números escritos y generador con semilla                        |
 | `biz/format.test.mjs`   | 4     | Importes, fechas y horario semanal en cada idioma                              |
 | `calendar.test.mjs`     | 2     | Sin `approval_id` no hay evento                                                |
 
-`routes.test.mjs` levanta un servidor HTTP de verdad en un puerto libre, pero sus casos se rechazan antes de llegar a la base de datos.
+`routes.test.mjs` levanta un servidor HTTP de verdad en un puerto libre, pero sus casos se rechazan antes de llegar a la base de datos. `llm.test.mjs` levanta en `127.0.0.1` un servidor compatible con OpenAI de mentira, así que no toca el modelo de verdad.
 
 ## Un turno sin levantar nada
 

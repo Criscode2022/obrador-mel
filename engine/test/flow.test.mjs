@@ -12,7 +12,7 @@ import {
 } from '../biz/staff.mjs';
 import { pool } from '../db.mjs';
 
-process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:9';
+process.env.LLM_BASE_URL = 'http://127.0.0.1:9';
 process.env.QDRANT_URL = 'http://127.0.0.1:9';
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'obrador-'));
 process.env.OUTPUT_DIR = OUT;

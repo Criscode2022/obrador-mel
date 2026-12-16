@@ -3,10 +3,11 @@
 // (/api), con límites de ritmo y de tamaño.
 import { chatTurn, checkSession, conversation, HttpError, latestConversation } from './flow.mjs';
 import { warmModels } from '../llm.mjs';
-import { ingestBusiness } from './kb.mjs';
+import { withLock } from '../lock.mjs';
+import { syncBusiness } from './kb.mjs';
 import { agenda, slotsPreview, staffAct, staffList } from './staff.mjs';
 import {
-  allSlugs, datasetProblems, getBusiness, listBusinesses, publicProfile,
+  allSlugs, datasetProblems, datasetWarnings, getBusiness, listBusinesses, publicProfile,
 } from './store.mjs';
 
 const MAX_BODY = 8 * 1024;
@@ -73,13 +74,14 @@ export async function handleBiz({ req, url, path, send }) {
   try {
     if (method === 'POST' && path === '/admin/ingest') {
       const out = [];
-      for (const slug of allSlugs()) out.push(await ingestBusiness(slug));
-      return send(200, { negocios: out, problemas: datasetProblems() }) ?? true;
+      // Solo embebe lo que cambió; con ?full=1 lo rehace todo (por ejemplo, tras cambiar de modelo de embeddings).
+      for (const slug of allSlugs()) out.push(await syncBusiness(slug, { full: url.searchParams.get('full') === '1' }));
+      return send(200, { negocios: out, problemas: datasetProblems(), avisos: datasetWarnings() }) ?? true;
     }
     if (path !== '/biz' && !path.startsWith('/biz/')) return false;
     const parts = path.split('/').filter(Boolean); // ['biz', slug?, ...]
     if (method === 'GET' && parts.length === 1) return send(200, listBusinesses()) ?? true;
-    if (method === 'GET' && parts[1] === 'problems') return send(200, { problemas: datasetProblems() }) ?? true;
+    if (method === 'GET' && parts[1] === 'problems') return send(200, { problemas: datasetProblems(), avisos: datasetWarnings() }) ?? true;
     if (method === 'POST' && parts[1] === 'warm' && parts.length === 2) {
       // Carga el modelo en memoria mientras la persona escribe: la primera respuesta no paga el arranque en frío.
       const now = Date.now();
@@ -106,9 +108,11 @@ export async function handleBiz({ req, url, path, send }) {
       const body = await readBody(req);
       checkSession(body.session);
       throttle(body.session);
-      const out = await gate(() => chatTurn({
-        slug, session: body.session, caseId: body.case_id, text: body.text, action: body.action, label: body.label,
-      }));
+      // Los turnos de un mismo visitante van de uno en uno: dos pulsaciones seguidas, o un reintento que llega
+      // mientras el primer envío sigue en marcha, no leen el mismo estado ni lo escriben dos veces.
+      const out = await withLock(`biz:${slug}:${body.session}`, () => gate(() => chatTurn({
+        slug, session: body.session, caseId: body.case_id, text: body.text, action: body.action, label: body.label, turnId: body.turn,
+      })));
       return send(200, out) ?? true;
     }
     if (method === 'GET' && sub === 'conversation') {
@@ -128,13 +132,19 @@ export async function handleBiz({ req, url, path, send }) {
       const body = await readBody(req);
       const session = checkSession(body.session);
       throttle(session);
-      return send(200, await staffAct({
+      // Mismo cerrojo que el chat: confirmar dos veces la misma solicitud no crea dos aprobaciones ni dos eventos.
+      return send(200, await withLock(`biz:${slug}:${session}`, () => staffAct({
         slug, session, requestId: String(body.request_id || ''), action: String(body.action || ''), message: body.message, ymd: body.date, time: body.time,
-      })) ?? true;
+      }))) ?? true;
     }
     return send(404, { error: 'not found', path }) ?? true;
   } catch (err) {
     if (err instanceof HttpError) return send(err.status, { error: err.message }) ?? true;
-    throw err;
+    // La ingesta es interna: quien la lanza necesita el detalle.
+    if (path.startsWith('/admin/')) throw err;
+    // Un fallo inesperado se anota entero aquí. A quien visita la web no le llega el mensaje interno (una
+    // dirección, una consulta SQL): el chat enseña este texto tal cual.
+    process.stdout.write(`${new Date().toISOString()} ERROR ${method} ${path}: ${err instanceof Error ? err.stack : err}\n`);
+    return send(500, { error: 'No he podido responder ahora mismo. Inténtalo de nuevo en un momento.' }) ?? true;
   }
 }

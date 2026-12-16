@@ -40,6 +40,7 @@ Un turno: un mensaje de texto o un botón.
 | `text`    | string   | El mensaje; se corta a 500 caracteres                            |
 | `action`  | objeto   | En lugar de `text`, un botón pulsado                             |
 | `label`   | string   | Lo que se enseña como mensaje del cliente al pulsar un botón     |
+| `turn`    | string   | Opcional: identificador del envío, de 8 a 32 caracteres hexadecimales. Un reintento con el mismo no se atiende otra vez |
 
 Respuesta:
 
@@ -74,6 +75,9 @@ Respuesta:
 | `aside`    | Una pregunta mientras el pedido espera al local: no lo toca                   |
 | `human`    | Ya lo lleva una persona: se apunta y se le avisa                              |
 | `change`   | El cliente acepta o rechaza la hora que propone el local                      |
+| `replay`   | Ese `turn` ya se había atendido: se devuelve lo que se contestó entonces      |
+
+La web pone un `turn` nuevo a cada envío y lo repite al reintentar. Si la red falla a la vuelta, o un proxy corta la espera, «Reintentar» no añade otra palmera ni envía el pedido dos veces. Los turnos de un mismo visitante se atienden de uno en uno, así que un reintento que llega mientras el primer envío sigue en marcha espera y recibe la misma respuesta.
 
 `meta` puede traer `chips` (botones), `cards` (tarjetas de horario, carta, pedido o reserva), `cites` (fuentes) y `evidence` (lo comprobado).
 
@@ -163,11 +167,13 @@ Cuando no hay huecos, `ok` es `false` y `reason` dice por qué: `past`, `closed`
 
 ## `POST /admin/ingest`
 
-Embebe el conocimiento de todos los negocios. Es idempotente: los trozos tienen ids estables.
+Pone al día el conocimiento de todos los negocios: embebe solo los trozos nuevos o cambiados y borra los que ya no existen. Es idempotente; con `?full=1` lo embebe todo otra vez.
 
 ```json
-{ "negocios": [{ "slug": "pasteleria", "collection": "kb_pasteleria", "chunks": 46, "dim": 768, "model": "text-embedding-nomic-embed-text-v1.5" }], "problemas": [] }
+{ "negocios": [{ "slug": "pasteleria", "collection": "kb_pasteleria", "chunks": 46, "embedded": 2, "removed": 0, "dim": 768, "model": "text-embedding-nomic-embed-text-v1.5" }], "problemas": [], "avisos": [] }
 ```
+
+`avisos` lista lo que los documentos dicen distinto de los datos. Ver [Los datos del negocio](./26-business-data.md).
 
 ## Errores
 
@@ -175,10 +181,11 @@ Embebe el conocimiento de todos los negocios. Es idempotente: los trozos tienen 
 | ------ | -------------------------------------------------------------------------------------- |
 | 400    | JSON roto, sesión inválida, mensaje vacío, botón desconocido, fecha mal escrita        |
 | 404    | Negocio desconocido, o una solicitud que no es de esa sesión                           |
-| 409    | Una solicitud ya decidida, o un hueco que ya no está libre                             |
+| 409    | Una solicitud ya decidida (también la segunda de dos confirmaciones simultáneas), o un hueco que ya no está libre |
 | 413    | Cuerpo de más de 8 KB                                                                  |
 | 429    | Demasiados mensajes, demasiadas conversaciones o demasiada gente a la vez              |
 | 502    | Solo en `serve.mjs`: el motor no responde                                              |
+| 500    | Un fallo inesperado. El cuerpo lleva un texto para el cliente («No he podido responder ahora mismo…»), nunca el mensaje interno; el detalle queda en el registro del motor |
 | 503    | `GET /health` con Postgres caído                                                       |
 
 ## Límites

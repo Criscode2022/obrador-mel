@@ -7,12 +7,42 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readEnv, root } from '../config.mjs';
 import { complete as modelComplete, embed, embedModel } from '../llm.mjs';
+import { withLock } from '../lock.mjs';
 import { dayRanges, nowMinutes, rangesLabel, todayYmd } from './avail.mjs';
 import { getBusiness } from './store.mjs';
-import { normalize, singular } from './text.mjs';
+import { normalize, searchStem, singular } from './text.mjs';
 
 const QDRANT = () => (readEnv().QDRANT_URL || 'http://127.0.0.1:56333').replace(/\/$/, '');
-export const collectionOf = (slug) => `kb_${String(slug).replace(/-/g, '_')}`;
+// KB_PREFIX deja que un motor de pruebas use sus propias colecciones y no toque las de desarrollo.
+const prefix = () => {
+  const p = readEnv().KB_PREFIX || '';
+  return /^[a-z0-9_]{1,40}$/.test(p) ? p : 'kb_';
+};
+export const collectionOf = (slug) => `${prefix()}${String(slug).replace(/-/g, '_')}`;
+
+// Plazos dentro de una conversación. Sumados (embedding + Qdrant + respuesta) quedan por debajo de los 26 s que
+// suele cortar un proxy público: si algo no llega a tiempo, la búsqueda sigue por palabras y la respuesta sale
+// de la fuente.
+const EMBED_MS = 6000;
+const QDRANT_MS = 3000;
+const ANSWER_MS = 14000;
+
+// Cortacircuitos: tras un fallo, no se vuelve a esperar a ese servicio hasta pasado un rato. Con el modelo colgado,
+// la primera pregunta paga el plazo; las siguientes contestan al momento con el plan B.
+function breaker(coolMs) {
+  let until = 0;
+  return {
+    open: () => Date.now() < until,
+    trip: () => { until = Date.now() + coolMs; },
+    reset: () => { until = 0; },
+  };
+}
+const embedBreaker = breaker(30000);
+const chatBreaker = breaker(45000);
+export function resetBreakers() {
+  embedBreaker.reset();
+  chatBreaker.reset();
+}
 const DAY_ES = { mon: 'lunes', tue: 'martes', wed: 'miércoles', thu: 'jueves', fri: 'viernes', sat: 'sábado', sun: 'domingo' };
 const ALLERGEN_ES = {
   gluten: 'gluten', crustaceos: 'crustáceos', huevos: 'huevo', pescado: 'pescado', cacahuetes: 'cacahuetes', soja: 'soja',
@@ -25,7 +55,9 @@ const STOP = new Set(('de la el en y a los se del las un por con no una su para 
   + 'contra otros ese eso ante ellos e esto mi antes algunos unos yo otro otras otra tanto esa estos mucho quienes nada muchos '
   + 'cual poco ella estar estas algunas algo nosotros hola buenas gracias favor quiero queria puedo podeis teneis tienen vuestro '
   + 'vuestra que qué cuanto cuantos cuanta como donde cuando abris vale cuesta tenemos vuestros vuestras os vosotros ustedes '
-  + 'podria podrian saber dime decirme digame ola grazas quero teñen').split(' '));
+  + 'podria podrian saber dime decirme digame ola grazas quero teñen'
+  // «¿Se puede…?»: el verbo «poder» no dice de qué va la pregunta («puedo» ya estaba).
+  + ' puede pueden puedes podemos').split(' '));
 
 // Palabras que el cliente usa y el local no escribe: se añaden a la consulta para la búsqueda por palabras.
 const SYNONYMS = {
@@ -38,12 +70,45 @@ const SYNONYMS = {
   silla: ['accesibilidad', 'trona'], minusvalido: ['accesibilidad'], discapacidad: ['accesibilidad'], rampa: ['accesibilidad'],
   vegetariano: ['vegano'], intolerancia: ['alergeno'], alergia: ['alergeno'], alergico: ['alergeno'], celiaco: ['gluten'],
   cancelar: ['cancelacion'], anular: ['cancelacion'], devolver: ['devolucion'], propina: ['propina'], trabajo: ['empleo'],
-  curriculum: ['empleo'], cv: ['empleo'], domicilio: ['envio'], envio: ['domicilio'], llevar: ['recoger'], encargo: ['encargos'],
+  curriculum: ['empleo'], cv: ['empleo'], domicilio: ['envio'], envio: ['domicilio'], llevar: ['recoger', 'traer'], encargo: ['encargos'],
   tarde: ['horario'], temprano: ['horario'], festivo: ['horario'], domingo: ['horario'], sabado: ['horario'],
+  // Cómo lo dice quien pregunta → cómo lo escribe el local.
+  tarjeta: ['pago'], aceptar: ['pago'], aceptais: ['pago'], cobrar: ['pago'], cobrais: ['pago'],
+  dejado: ['perdido', 'olvidado'], olvidado: ['perdido'], olvide: ['perdido'], perdi: ['perdido'], deje: ['perdido', 'olvidado'],
+  casa: ['domicilio'], hijo: ['menor', 'nino', 'infantil'], hija: ['menor', 'nino', 'infantil'], crio: ['nino', 'infantil'],
+  traer: ['traer', 'llevar'], tardar: ['tiempo', 'preparacion', 'plazo'], tardais: ['tiempo', 'preparacion', 'plazo'],
+  tiempo: ['plazo', 'antelacion'], antelacion: ['plazo'], faltar: ['cancelacion'],
 };
 
-const contentTokens = (text) => normalize(text).replace(/[^a-z0-9 ]+/g, ' ').split(' ')
+// Los sinónimos también se encuentran por la raíz: «aceptan» llega a «aceptar».
+const SYNONYM_BY_STEM = new Map();
+for (const [word, list] of Object.entries(SYNONYMS)) {
+  const key = searchStem(word);
+  SYNONYM_BY_STEM.set(key, [...new Set([...(SYNONYM_BY_STEM.get(key) ?? []), ...list])]);
+}
+
+// Palabras con contenido, en singular (para los sinónimos) y su raíz (para comparar con los documentos).
+const contentWords = (text) => normalize(text).replace(/[^a-z0-9 ]+/g, ' ').split(' ')
   .filter((w) => w.length > 1 && !STOP.has(w)).map(singular);
+const contentTokens = (text) => contentWords(text).map(searchStem);
+
+// Lo que el cliente dice con varias palabras y el documento con otra: se añade a la consulta.
+const PHRASES = [
+  [/\bno (?:puedo|podemos|podre|podremos|voy a poder|vamos a poder) (?:ir|venir|asistir|acudir)\b|\bno me presento\b|\bfalto a\b/, ['cancelacion', 'cancelar']],
+  [/\b(?:llego|llegamos|llegar|llegue|voy|vamos) (?:\w+ ){0,3}tarde\b|\bme retraso\b|\bnos retrasamos\b/, ['tarde', 'retraso', 'tolerancia']],
+  [/\bcon cuant[oa] (?:tiempo|antelacion)\b|\bcuant[oa] (?:tiempo|antelacion) (?:antes|hay que|tengo que|se necesita|hace falta)\b/, ['plazo', 'antelacion']],
+];
+// Todas las palabras de una consulta: las suyas, sus sinónimos y lo que añaden las frases hechas. Ya en raíz.
+function queryTokens(query) {
+  const words = [...new Set(contentWords(query))];
+  const flat = normalize(query).replace(/[^a-z0-9 ]+/g, ' ');
+  const extra = [
+    ...words.flatMap((w) => SYNONYMS[w] ?? SYNONYM_BY_STEM.get(searchStem(w)) ?? []),
+    ...PHRASES.filter(([re]) => re.test(flat)).flatMap(([, add]) => add),
+  ];
+  const base = [...new Set(words.map(searchStem))];
+  return { base, all: [...new Set([...base, ...extra.flatMap(contentTokens)])] };
+}
 
 function pointId(slug, source, heading) {
   const hex = createHash('sha256').update(`${slug}:${source}:${heading}`).digest('hex');
@@ -62,10 +127,27 @@ export function factsText(business) {
   return `${business.name} (${business.label})${where}.${tel}${mail}${hours}`;
 }
 
+// Huella de un trozo: cambia si cambia su texto o el modelo de embeddings, y entonces se vuelve a embeber.
+const chunkHash = (model, c) => createHash('sha256').update(`${model}\n${c.title}\n${c.heading}\n${c.text}`).digest('hex').slice(0, 16);
+
+// Lo calculado sobre los datos de un negocio dura lo que duren esos datos: cuando el motor recarga datasets/
+// (alguien editó un documento), `business` es otro objeto y los trozos y su índice de palabras se rehacen.
+const built = new WeakMap();
+
 // Todos los trozos de un negocio: perfil, documentos (una sección = un trozo) y catálogo.
 export function chunksOf(slug) {
   const found = getBusiness(slug);
   if (!found) return [];
+  let chunks = built.get(found.business);
+  if (!chunks) {
+    const model = embedModel();
+    chunks = buildChunks(slug, found).map((c) => ({ ...c, h: chunkHash(model, c) }));
+    built.set(found.business, chunks);
+  }
+  return chunks;
+}
+
+function buildChunks(slug, found) {
   const { business, catalog } = found;
   const chunks = [{
     id: pointId(slug, 'perfil', 'Datos del local'),
@@ -112,78 +194,117 @@ export function chunksOf(slug) {
 
 // ------------------------------------------------------------------------------ ingesta
 
-async function qdrant(method, urlPath, body) {
+async function qdrant(method, urlPath, body, ms = QDRANT_MS) {
   const res = await fetch(`${QDRANT()}${urlPath}`, {
     method,
     headers: { 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(ms),
   });
   return res;
 }
 
+// -> true si la colección se ha creado (o recreado porque cambió el tamaño del vector).
 async function ensureCollection(name, size) {
-  const got = await qdrant('GET', `/collections/${name}`);
+  const got = await qdrant('GET', `/collections/${name}`, null, 10000);
   if (got.ok) {
     const data = await got.json();
     const existing = data.result?.config?.params?.vectors?.size;
-    if (existing === size) return;
-    if (existing) await qdrant('DELETE', `/collections/${name}`);
+    if (existing === size) return false;
+    if (existing) await qdrant('DELETE', `/collections/${name}`, null, 10000);
   }
-  const res = await qdrant('PUT', `/collections/${name}`, { vectors: { size, distance: 'Cosine' } });
+  const res = await qdrant('PUT', `/collections/${name}`, { vectors: { size, distance: 'Cosine' } }, 10000);
   if (!res.ok) throw new Error(`qdrant create ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return true;
 }
 
-// Embebe y guarda los trozos de un negocio. Idempotente (ids estables).
-export async function ingestBusiness(slug) {
-  const chunks = chunksOf(slug);
-  if (!chunks.length) throw new Error(`negocio desconocido: ${slug}`);
-  const points = [];
-  let size = 0;
-  for (const c of chunks) {
-    const { vector } = await embed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
-    size = vector.length;
-    points.push({ id: c.id, vector, payload: { slug, source: c.source, title: c.title, heading: c.heading, kind: c.kind, text: c.text } });
+// Lo que hay guardado: id del punto -> huella. null si la colección no existe.
+async function storedHashes(name) {
+  const got = await qdrant('GET', `/collections/${name}`, null, 10000);
+  if (!got.ok) return null;
+  const out = new Map();
+  let offset = null;
+  for (let page = 0; page < 50; page += 1) {
+    const res = await qdrant('POST', `/collections/${name}/points/scroll`, { limit: 500, with_payload: ['h'], with_vector: false, ...(offset ? { offset } : {}) }, 10000);
+    if (!res.ok) throw new Error(`qdrant scroll ${res.status}`);
+    const data = (await res.json()).result ?? {};
+    for (const p of data.points ?? []) out.set(p.id, p.payload?.h ?? null);
+    offset = data.next_page_offset ?? null;
+    if (!offset) break;
   }
-  const name = collectionOf(slug);
-  await ensureCollection(name, size);
-  const res = await qdrant('PUT', `/collections/${name}/points?wait=true`, { points });
-  if (!res.ok) throw new Error(`qdrant upsert ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return { slug, collection: name, chunks: points.length, dim: size, model: embedModel() };
+  return out;
 }
 
-const ingested = new Map();
-// Ingesta perezosa: la primera consulta a un negocio sin colección la crea (una sola vez a la vez).
-export async function ensureIngested(slug) {
-  const name = collectionOf(slug);
-  if (ingested.get(slug) === true) return true;
-  if (ingested.get(slug)?.then) return ingested.get(slug);
-  const job = (async () => {
-    try {
-      const got = await qdrant('GET', `/collections/${name}`);
-      if (got.ok) {
-        const data = await got.json();
-        if ((data.result?.points_count ?? 0) >= chunksOf(slug).length) {
-          ingested.set(slug, true);
-          return true;
-        }
+// Deja la colección de un negocio igual que sus datos: embebe solo los trozos nuevos o cambiados y borra los
+// que ya no existen. Idempotente (ids estables); con `full` lo rehace todo. De uno en uno por negocio.
+export function syncBusiness(slug, { full = false } = {}) {
+  return withLock(`kb:${slug}`, async () => {
+    const chunks = chunksOf(slug);
+    if (!chunks.length) throw new Error(`negocio desconocido: ${slug}`);
+    const name = collectionOf(slug);
+    const stored = full ? null : await storedHashes(name);
+    const embedAll = async (list) => {
+      const points = [];
+      for (const c of list) {
+        const { vector } = await embed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
+        points.push({ id: c.id, vector, payload: { slug, source: c.source, title: c.title, heading: c.heading, kind: c.kind, text: c.text, h: c.h } });
       }
-      await ingestBusiness(slug);
-      ingested.set(slug, true);
-      return true;
-    } catch {
-      ingested.delete(slug);
-      return false;
+      return points;
+    };
+    let stale = stored ? chunks.filter((c) => stored.get(c.id) !== c.h) : chunks;
+    let points = await embedAll(stale);
+    let dim = points[0]?.vector.length ?? null;
+    if (points.length && await ensureCollection(name, dim) && stale.length < chunks.length) {
+      // La colección era de otro tamaño de vector y se ha recreado vacía: hay que guardarlo todo.
+      stale = chunks;
+      points = await embedAll(chunks);
+      dim = points[0].vector.length;
     }
-  })();
-  ingested.set(slug, job);
-  return job;
+    for (let i = 0; i < points.length; i += 100) {
+      const res = await qdrant('PUT', `/collections/${name}/points?wait=true`, { points: points.slice(i, i + 100) }, 30000);
+      if (!res.ok) throw new Error(`qdrant upsert ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    }
+    const ids = new Set(chunks.map((c) => c.id));
+    const orphans = stored ? [...stored.keys()].filter((id) => !ids.has(id)) : [];
+    if (orphans.length) {
+      const res = await qdrant('POST', `/collections/${name}/points/delete?wait=true`, { points: orphans }, 30000);
+      if (!res.ok) throw new Error(`qdrant delete ${res.status}`);
+    }
+    return { slug, collection: name, chunks: chunks.length, embedded: points.length, removed: orphans.length, dim, model: embedModel() };
+  });
+}
+
+// Embebe y guarda todos los trozos de un negocio, aunque ya estuvieran.
+export const ingestBusiness = (slug) => syncBusiness(slug, { full: true });
+
+const synced = new Map(); // slug -> { chunks, ready }
+// La primera consulta tras arrancar, o tras cambiar los datos, pone la colección al día EN SEGUNDO PLANO: la
+// conversación no espera a que termine. Mientras tanto se busca con lo que haya; si no hay nada, por palabras.
+// -> true si la colección ya está al día con los datos cargados.
+export function ensureIngested(slug) {
+  const chunks = chunksOf(slug);
+  if (!chunks.length) return false;
+  const cur = synced.get(slug);
+  if (cur?.chunks === chunks) return cur.ready;
+  const entry = { chunks, ready: false };
+  synced.set(slug, entry);
+  syncBusiness(slug).then((out) => {
+    entry.ready = true;
+    if (out.embedded || out.removed) process.stdout.write(`${new Date().toISOString()} kb ${slug}: ${out.embedded} trozos embebidos, ${out.removed} retirados\n`);
+  }).catch((err) => {
+    process.stdout.write(`${new Date().toISOString()} kb ${slug}: no se pudo poner al día (${err instanceof Error ? err.message : err})\n`);
+    // Se reintenta en la siguiente consulta, pasado un minuto.
+    setTimeout(() => { if (synced.get(slug) === entry) synced.delete(slug); }, 60000).unref();
+  });
+  return false;
 }
 
 // ---------------------------------------------------------------------------- búsqueda
 
-const idfCache = new Map();
+// Por conjunto de trozos, no por su número: si se edita un documento sin añadir secciones, el índice se rehace.
+const idfCache = new WeakMap();
 function idfFor(slug, chunks) {
-  const key = `${slug}:${chunks.length}`;
+  const key = chunks;
   if (idfCache.has(key)) return idfCache.get(key);
   const df = new Map();
   const docs = chunks.map((c) => new Set(contentTokens(`${c.title} ${c.heading} ${c.heading} ${c.text}`)));
@@ -196,8 +317,7 @@ function idfFor(slug, chunks) {
 }
 
 export function lexical(slug, chunks, query) {
-  const base = [...new Set(contentTokens(query))];
-  const q = [...new Set([...base, ...base.flatMap((t) => (SYNONYMS[t] ?? []).flatMap(contentTokens))])];
+  const { base, all: q } = queryTokens(query);
   const { idf, docs, max } = idfFor(slug, chunks);
   const denom = base.reduce((s, t) => s + (docs.some((d) => d.has(t)) ? idf(t) : max), 0) || 1;
   return chunks.map((c, i) => {
@@ -210,43 +330,75 @@ export function lexical(slug, chunks, query) {
   });
 }
 
-async function vectorHits(slug, query, limit = 8) {
-  await ensureIngested(slug);
-  // Un embedding tarda milisegundos: si el modelo no contesta en 4 s, la búsqueda sigue por palabras.
-  const { vector } = await embed(`search_query: ${query}`, { timeoutMs: 4000 });
+// El coseno de TODOS los trozos del negocio con la consulta (son pocos cientos): hace falta el conjunto entero
+// para saber cuánto destaca cada uno.
+async function vectorHits(slug, query, limit = 1000) {
+  ensureIngested(slug);
+  if (embedBreaker.open()) throw new Error('embeddings en pausa tras un fallo');
+  let vector;
+  try {
+    ({ vector } = await embed(`search_query: ${query}`, { timeoutMs: EMBED_MS }));
+    embedBreaker.reset();
+  } catch (err) {
+    embedBreaker.trip();
+    throw err;
+  }
   const name = collectionOf(slug);
-  let res = await qdrant('POST', `/collections/${name}/points/query`, { query: vector, limit, with_payload: true });
+  let res = await qdrant('POST', `/collections/${name}/points/query`, { query: vector, limit, with_payload: false });
   if (res.ok) return ((await res.json()).result?.points ?? []);
-  res = await qdrant('POST', `/collections/${name}/points/search`, { vector, limit, with_payload: true });
+  res = await qdrant('POST', `/collections/${name}/points/search`, { vector, limit, with_payload: false });
   if (!res.ok) throw new Error(`qdrant search ${res.status}`);
   return ((await res.json()).result ?? []);
 }
 
-const COS_FLOOR = 0.42;
-// -> { hits: [{ ...chunk, lexical, cosine, score }], degraded, ms }
+// Mezcla de palabras y embeddings. El coseno de nomic-embed-text con texto en castellano o gallego apenas se
+// mueve (0,55–0,65 para casi cualquier trozo, y la media cambia con cada pregunta), así que su valor absoluto no
+// dice nada: lo que cuenta es cuánto DESTACA un trozo sobre los demás para esa pregunta, en desviaciones típicas.
+// Con z ≤ 1 no suma; con z ≥ 5 suma el máximo. Medido con evals/busqueda (scripts/eval-busqueda.mjs).
+const W_LEXICAL = 0.6;
+const W_VECTOR = 0.4;
+const Z_FROM = 1;
+const Z_SPAN = 4;
+
+// -> { hits: [{ ...chunk, lexical, cosine, z, score }], degraded, why?, ms }
 export async function retrieve(slug, query, { k = 4 } = {}) {
   const t0 = Date.now();
   const chunks = chunksOf(slug);
   const lex = lexical(slug, chunks, query);
   const cos = new Map();
   let degraded = false;
+  let why = '';
   try {
-    for (const p of await vectorHits(slug, query)) cos.set(p.id, Number(p.score || 0));
-  } catch {
+    for (const p of await vectorHits(slug, query, Math.min(1000, Math.max(8, chunks.length)))) cos.set(p.id, Number(p.score || 0));
+    // Una colección vacía o de otros datos no aporta nada: se cuenta como búsqueda por palabras.
+    if (!chunks.some((c) => cos.has(c.id))) {
+      degraded = true;
+      why = 'la colección no tiene estos trozos todavía';
+    }
+  } catch (err) {
     degraded = true;
+    why = err instanceof Error ? err.message : String(err);
   }
+  const known = chunks.filter((c) => cos.has(c.id)).map((c) => cos.get(c.id));
+  const mean = known.reduce((a, b) => a + b, 0) / (known.length || 1);
+  const sd = Math.sqrt(known.reduce((a, b) => a + (b - mean) ** 2, 0) / (known.length || 1)) || 1;
   const hits = chunks.map((c, i) => {
     const cosine = cos.get(c.id) ?? 0;
-    const cosN = Math.max(0, Math.min(1, (cosine - COS_FLOOR) / 0.33));
-    const score = degraded ? lex[i] : 0.6 * lex[i] + 0.4 * cosN;
-    return { ...c, lexical: Number(lex[i].toFixed(3)), cosine: Number(cosine.toFixed(3)), score: Number(score.toFixed(3)) };
+    const z = cos.has(c.id) && known.length > 3 ? (cosine - mean) / sd : 0;
+    const stands = Math.max(0, Math.min(1, (z - Z_FROM) / Z_SPAN));
+    const score = degraded ? lex[i] : W_LEXICAL * lex[i] + W_VECTOR * stands;
+    return { ...c, lexical: Number(lex[i].toFixed(3)), cosine: Number(cosine.toFixed(3)), z: Number(z.toFixed(2)), score: Number(score.toFixed(3)) };
   }).sort((a, b) => b.score - a.score).slice(0, k);
-  return { hits, degraded, ms: Date.now() - t0 };
+  return { hits, degraded, ...(why ? { why } : {}), ms: Date.now() - t0 };
 }
 
 // ---------------------------------------------------------------------------- respuesta
 
-export const NO_DATA_SCORE = 0.2;
+// Por debajo de esto, ningún trozo habla de lo que se pregunta: no se llama al modelo y pasa a una persona.
+export const NO_DATA_SCORE = 0.25;
+// Buscando solo por palabras (sin embeddings) y sin modelo que juzgue si el trozo contesta, hace falta más
+// coincidencia para dar el texto de una sección por respuesta: por debajo, se pasa a una persona.
+export const ANSWERABLE_LEXICAL = 0.45;
 
 const PROMPT_FILE = 'negocio.md';
 const PROMPT_LANG = { es: 'castellano', gl: 'gallego' };
@@ -309,10 +461,18 @@ const cleanAnswer = (text) => String(text)
   .replace(/\s*\n+\s*/g, ' ')
   .trim();
 
-// Primeras frases del mejor trozo, como respuesta de reserva.
-function excerpt(text, max = 2) {
-  const sentences = String(text).replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+/g) ?? [text];
-  return sentences.slice(0, max).map((s) => s.trim()).join(' ');
+// Respuesta de reserva (sin modelo, o si el modelo se sale de las fuentes): las frases del mejor trozo que
+// hablan de lo que se pregunta, en su orden. Si ninguna comparte palabras con la pregunta, las primeras.
+export function excerpt(text, query = '', max = 2) {
+  const sentences = (String(text).replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+/g) ?? [String(text)]).map((x) => x.trim()).filter(Boolean);
+  if (sentences.length <= max) return sentences.join(' ');
+  const wanted = new Set(queryTokens(query).all);
+  // Los sinónimos valen en los dos sentidos: quien pregunta por «aparcar» quiere la frase que dice «parking».
+  const tokensOf = (x) => new Set(contentWords(x).flatMap((w) => [searchStem(w), ...(SYNONYMS[w] ?? SYNONYM_BY_STEM.get(searchStem(w)) ?? []).flatMap(contentTokens)]));
+  const scored = sentences.map((x, i) => ({ i, n: [...tokensOf(x)].filter((t) => wanted.has(t)).length }));
+  if (!scored.some((x) => x.n > 0)) return sentences.slice(0, max).join(' ');
+  const keep = scored.sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).filter((x) => x.n > 0).map((x) => x.i).sort((a, b) => a - b);
+  return keep.map((i) => sentences[i]).join(' ');
 }
 
 // -> { text, no_data, fallback, model, tokens_in, tokens_out, ms, reason, unsupported }
@@ -326,11 +486,20 @@ export async function answerFromKb({ biz, slug, text, lang = 'es', hits, history
     ...history.slice(-4).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text).slice(0, 400) })),
     { role: 'user', content: `CONTEXTO:\n${context}\n\nPREGUNTA DEL CLIENTE: ${String(text).slice(0, 500)}` },
   ];
+  // Sin modelo no hay quien juzgue si el trozo contesta: su texto solo se da por respuesta si coincide de verdad
+  // con la pregunta. Con menos, es mejor pasarla a una persona que contestar con una sección que no viene a cuento.
+  const withoutModel = (reason) => ((best.lexical ?? best.score) >= ANSWERABLE_LEXICAL
+    ? { text: excerpt(best.text, text), no_data: false, fallback: true, reason, ms: 0, used: usable }
+    : { text: '', no_data: true, fallback: false, reason: `${reason}; sin modelo y con poca coincidencia, pasa a una persona`, ms: 0 });
+  const local = complete === modelComplete;
+  if (local && chatBreaker.open()) return withoutModel('modelo en pausa tras un fallo');
   let out;
   try {
-    out = await complete(messages, { numPredict: 160, temperature: 0.1, timeoutMs: 14000 });
+    out = await complete(messages, { numPredict: 160, temperature: 0.1, timeoutMs: ANSWER_MS });
+    if (local) chatBreaker.reset();
   } catch (err) {
-    return { text: excerpt(best.text), no_data: false, fallback: true, reason: err instanceof Error ? err.message : String(err), ms: 0, used: usable };
+    if (local) chatBreaker.trip();
+    return withoutModel(err instanceof Error ? err.message : String(err));
   }
   const answer = cleanAnswer(out.content);
   const base = { model: out.model, tokens_in: out.tokens_in, tokens_out: out.tokens_out, ms: out.ms, used: usable };
@@ -339,7 +508,7 @@ export async function answerFromKb({ biz, slug, text, lang = 'es', hits, history
   if (!answer || /^NO_?DATA\b/i.test(answer) || refusalLike) return { ...base, text: '', no_data: true, fallback: false, reason: 'el modelo no encontró la respuesta en el contexto' };
   const unsupported = unsupportedFacts(answer, `${context}\n${factsText(biz)}`);
   if (unsupported.length) {
-    return { ...base, text: excerpt(best.text), no_data: false, fallback: true, reason: `datos no respaldados por el contexto: ${unsupported.join(', ')}`, unsupported };
+    return { ...base, text: excerpt(best.text, text), no_data: false, fallback: true, reason: `datos no respaldados por el contexto: ${unsupported.join(', ')}`, unsupported };
   }
   return { ...base, text: answer.slice(0, 700), no_data: false, fallback: false, reason: 'respuesta del modelo con contexto' };
 }

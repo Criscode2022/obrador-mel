@@ -3,11 +3,15 @@
 // persona, el estado de la conversación y, si procede, una solicitud pendiente de aprobación.
 // Es una función pura salvo la consulta al conocimiento del negocio, que se inyecta.
 import { bookingConfirm, bookingEdit, bookingStep } from './booking.mjs';
-import { chipText, freshState, identity, makeCtx, neutralSignals } from './ctx.mjs';
-import { answerMenu, infoReplies } from './info.mjs';
+import {
+  chipAction, chipText, freshState, identity, makeCtx, neutralSignals,
+} from './ctx.mjs';
+import {
+  answerMenu, genericWeekdays, infoReplies, namedDay,
+} from './info.mjs';
 import { analyze, extractName, hasExtraQuestion } from './nlu.mjs';
 import { orderConfirm, orderMore, orderStep } from './ordering.mjs';
-import { applyToCart } from './orders.mjs';
+import { applyToCart, pickChoice } from './orders.mjs';
 import { toMin } from './store.mjs';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -105,8 +109,8 @@ function refuse(c) {
 
 async function infoStep(c, { interrupt = false } = {}) {
   const { signals: s, biz, catalog } = c;
-  // «¿y el domingo?» tras hablar del horario sigue siendo del horario.
-  if (!s.topic && c.state.last.topic === 'hours' && s.when.ymd) {
+  // «¿y el domingo?», «¿y los lunes?» o «¿y en Navidad?» tras hablar del horario siguen siendo del horario.
+  if (!s.topic && c.state.last.topic === 'hours' && (s.when.ymd || genericWeekdays(s.norm).length || namedDay(s.norm, c.now))) {
     s.topic = 'hours';
     s.topics = ['hours'];
   }
@@ -216,6 +220,45 @@ function cancel(c) {
   return c.say({ text: c.t('No tengo nada pendiente que cancelar. ¿Te ayudo con otra cosa?', 'Non teño nada pendente que cancelar. ¿Axúdoche con outra cousa?'), chips: quickChips(c, 3) });
 }
 
+// Lo que el negocio llama a lo que prepara: pedido, reserva o cita.
+function requestNoun(c) {
+  const caps = c.biz.capabilities;
+  const booking = caps.includes('booking') ? (c.biz.booking?.mode === 'staff' ? c.t('cita', 'cita') : c.t('reserva', 'reserva')) : null;
+  const order = caps.includes('order') ? c.t('pedido', 'pedido') : null;
+  return { booking, order };
+}
+
+// «¿Puedo cambiar mi pedido?», «quiero mover la reserva al sábado»: no se abre un pedido ni una reserva nuevos.
+// Si hay algo pendiente o confirmado lo lleva una persona; si se pregunta, contesta el conocimiento del local.
+async function manage(c) {
+  if (c.hasPending) {
+    c.signals = { ...c.signals, text: c.signals.text || c.signals.raw };
+    handoffRequest(c, 'change_request');
+    return c.say({
+      text: c.t(
+        `Aviso al local de que quieres cancelar o cambiar tu solicitud: lo gestiona una persona y te responde aquí. ${identity('es')}`,
+        `Aviso ao local de que queres cancelar ou cambiar a túa solicitude: xestiónao unha persoa e respóndeche aquí. ${identity('gl')}`,
+      ),
+      evidence: [{ step: 'handoff', ok: true, detail: 'cambio o cancelación de una solicitud: pasa a una persona' }],
+    });
+  }
+  if (c.signals.question) {
+    const answered = await infoStep(c);
+    if (answered || c.request) return undefined;
+  }
+  const { booking, order } = requestNoun(c);
+  const what = [order, booking].filter(Boolean);
+  const none = c.t(
+    `No encuentro ${what.length > 1 ? `ningún ${what[0]} ni ${what[1]}` : `${what[0] === 'pedido' ? 'ningún pedido' : `ninguna ${what[0] ?? 'solicitud'}`}`} a tu nombre en esta conversación, así que desde aquí no puedo cambiar ni cancelar nada.`,
+    `Non atopo ${what.length > 1 ? `ningún ${what[0]} nin ${what[1]}` : `${what[0] === 'pedido' ? 'ningún pedido' : `ningunha ${what[0] ?? 'solicitude'}`}`} ao teu nome nesta conversa, así que desde aquí non podo cambiar nin cancelar nada.`,
+  );
+  return c.say({
+    text: `${none} ${c.t(`Si lo hiciste por teléfono o en el local, llama al ${c.biz.phone}; si quieres, aviso a una persona.`, `Se o fixeches por teléfono ou no local, chama ao ${c.biz.phone}; se queres, aviso a unha persoa.`)}`,
+    chips: [chipAction(c.t('Avisar a una persona', 'Avisar a unha persoa'), { type: 'handoff' }), ...quickChips(c, 2)],
+    evidence: [{ step: 'requests', ok: false, detail: 'sin solicitudes abiertas en esta conversación' }],
+  });
+}
+
 async function unsupported(c) {
   // «¿Hacéis reservas?» pregunta: que responda el conocimiento. «Quiero reservar» pide: se le dice que no.
   if (!c.signals.want_kw) {
@@ -239,6 +282,8 @@ function feedsFlow(c) {
   const s = c.signals;
   const aw = c.state.awaiting;
   if (['notes', 'name', 'phone'].includes(aw) && s.raw.trim() && !(s.question && !s.name && !s.phone)) return true;
+  // «12», «la de 12», «la grande» cuando se acaba de preguntar por el tamaño.
+  if (aw === 'option' && c.state.pendingOption && pickChoice(c.catalog, c.state.pendingOption.group, s.text)) return true;
   if (s.yes || s.no || s.asap || s.name || s.phone || s.anyone || s.change) return true;
   if (s.party != null || s.resource) return true;
   const w = s.when;
@@ -428,18 +473,23 @@ async function route(c) {
   const st = c.state;
   if (s.primary === 'refuse') return refuse(c);
   if (s.primary === 'handoff') return startHandoff(c, 'person');
+  if (s.primary === 'manage') return manage(c);
   if (s.primary === 'cancel') return cancel(c);
 
   if (midFlow(c)) {
     if (feedsFlow(c)) return continueFlow(c);
     // Un nombre suelto cuando aún no se ha dado («Iria»): es el nombre del pedido o de la reserva.
+    // Solo si no se estaba preguntando otra cosa: «grande» tras «¿a qué hora?» no es el nombre de nadie.
     const who = c.state.intent === 'order' ? c.state.order : c.state.booking;
-    const loose = !who.name && s.short && extractName(s.text, { expecting: true });
+    const loose = !who.name && s.short && [null, 'name'].includes(c.state.awaiting ?? null) && extractName(s.text, { expecting: true });
     if (loose && !s.question) {
       c.signals = { ...s, name: loose };
       return continueFlow(c);
     }
-    if (s.primary === 'info' || s.primary === 'booking_unsupported' || s.primary === 'order_unsupported') {
+    // Una pregunta en mitad del pedido se contesta. Una palabra suelta que no pregunta nada («grande») no va a la
+    // búsqueda: se dice que no se entendió y se vuelve a preguntar.
+    const asksSomething = s.question || s.topic || !s.short || s.diet.avoid.length || s.diet.tags.length;
+    if ((s.primary === 'info' && asksSomething) || s.primary === 'booking_unsupported' || s.primary === 'order_unsupported') {
       await infoStep(c, { interrupt: true });
       if (!c.request) reprompt(c);
       return undefined;

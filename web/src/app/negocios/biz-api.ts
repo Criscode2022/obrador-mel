@@ -64,7 +64,12 @@ export class BizApi {
     return firstValueFrom(this.http.get<BizProfile>(`/api/${slug}`).pipe(timeout(15000)));
   }
 
-  chat(slug: string, body: { text?: string; action?: ChatAction; label?: string }): Promise<ChatResponse> {
+  // Identificador de un envío. El reintento lo repite, y así el motor no atiende dos veces el mismo mensaje.
+  newTurn(): string {
+    return randomHex(8);
+  }
+
+  chat(slug: string, body: { text?: string; action?: ChatAction; label?: string; turn?: string }): Promise<ChatResponse> {
     return firstValueFrom(
       this.http.post<ChatResponse>(`/api/${slug}/chat`, { session: this.session, case_id: this.caseId(slug) ?? undefined, ...body }).pipe(timeout(60000)),
     );

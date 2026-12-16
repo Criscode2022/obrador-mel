@@ -56,9 +56,17 @@ curl -s http://127.0.0.1:56333/readyz
 
 Bionic estaba ocupado con otra app, o cargando el modelo de los embeddings (abrir el chat lo carga). Si el modelo pasa de 14 segundos, se usa el plan B y el motor no se queda colgado.
 
+Si el modelo no contesta nada, la primera pregunta espera como mucho unos 20 segundos (6 para el embedding y 14 para la respuesta). Después el motor deja de esperarlo durante medio minuto, y las preguntas contestan al momento con el texto de la fuente o pasan a una persona.
+
+### En el registro sale «postgres: conexión en reposo perdida»
+
+Postgres se ha reiniciado, o ha cortado una conexión que llevaba rato sin usarse. El motor la descarta y abre otra en la siguiente consulta: no hace falta reiniciarlo. Mientras no haya base de datos, `GET /health` contesta 503.
+
 ### He cambiado la carta y el asistente sigue con lo de antes
 
-Los datos se recargan solos en un par de segundos, pero los vectores no: `./scripts/ingest.sh`.
+Los datos se recargan solos en un par de segundos. Los vectores, en la primera pregunta después del cambio: se ponen al día en segundo plano, embebiendo solo lo que cambió, y esa pregunta todavía busca con los de antes. Para no esperar: `./scripts/ingest.sh`.
+
+Si lo que cambió es una hora, un plazo o un precio, cambia también la frase del documento: `GET /biz/problems` lista en `avisos` lo que no coincide, y los tests fallan.
 
 Si un cambio deja de cargarse, seguramente tiene un error:
 

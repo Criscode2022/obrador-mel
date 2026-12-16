@@ -79,5 +79,6 @@ test('calentar el modelo se pide una vez cada 30 segundos', async () => {
 });
 
 test('los datos no tienen problemas', async () => {
-  assert.deepEqual(await (await get('/biz/problems')).json(), { problemas: [] });
+  // `avisos`: lo que los documentos dicen distinto de los datos (horario, plazos, precios). Tiene que estar vacío.
+  assert.deepEqual(await (await get('/biz/problems')).json(), { problemas: [], avisos: [] });
 });

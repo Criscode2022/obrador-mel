@@ -70,7 +70,7 @@ Antes de buscar el día se quita la parte del día, y así «mañá pola mañá�
 | De reloj           | «11:30», «11.30», «11h30»                        |
 | Con letra `h`      | «18h», «18 horas»                                |
 | Con artículo       | «a las 9», «a las nueve y media», «ás oito», «a las ocho menos cuarto» |
-| Mediodía           | «a mediodía»                                     |
+| Mediodía           | «a mediodía»: las 12:00 donde a esa hora se abre; en un local que sirve desde las 13:00, el turno de comidas |
 | Número suelto      | «11», solo si se acaba de preguntar la hora      |
 
 Antes de leer se quitan los teléfonos y los «4 personas», para que no se tomen por una hora.

@@ -142,6 +142,12 @@ export function parseTime(text, { biz, ymd = null, bare = false } = {}) {
     if (hh != null && set(hh, minutes, t.slice(m.index + m[0].length, m.index + m[0].length + 24))) return out;
   }
   if (/\b(?:al )?medio ?dia\b/.test(t)) {
+    // «A mediodía» son las 12:00 donde a esa hora se abre. Donde no (un restaurante que sirve de 13:00 a 16:00)
+    // es el turno de comidas: se ofrecen sus horas en vez de decir que a las 12:00 no hay servicio.
+    if (!ranges.some(([a, b]) => a <= 12 * 60 && b > 12 * 60)) {
+      out.part = 'lunch';
+      return out;
+    }
     out.min = 12 * 60;
     out.time = '12:00';
     out.explicit = true;

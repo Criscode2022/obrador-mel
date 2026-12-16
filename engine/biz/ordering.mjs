@@ -2,15 +2,19 @@
 // calculado por el motor, hora de recogida comprobada y, al final, un pedido PENDIENTE de que
 // una persona del local lo confirme. Aquí nunca se confirma ni se cobra nada.
 import {
-  addDaysYmd, daysBetween, firstPickup, fmtTime, isoAt, nearestSlots, pickupAvailability, todayYmd,
+  addDaysYmd, dayRanges, daysBetween, firstPickup, fmtTime, inDayPart, isoAt, nearestSlots, pickupAvailability, todayYmd,
 } from './avail.mjs';
 import { chipAction } from './ctx.mjs';
-import { dayRel, dayShort, listJoin, money } from './format.mjs';
-import { applyToCart, priceOrder } from './orders.mjs';
+import {
+  dayRel, dayShort, listJoin, money, partLabel,
+} from './format.mjs';
+import {
+  applyToCart, choiceName, choiceSizes, pickChoice, priceLine, priceOrder, sizeAsked,
+} from './orders.mjs';
 
 const MAX_CHIPS = 8;
 
-const priced = (c) => priceOrder(c.catalog, c.state.order.lines);
+const priced = (c) => priceOrder(c.catalog, c.state.order.lines, c.lang);
 
 function leadMinutes(c) {
   const prep = c.biz.order.prep_minutes ?? 10;
@@ -77,23 +81,61 @@ function askItems(c, lead) {
 function askClarify(c) {
   const amb = c.state.clarify;
   c.state.awaiting = 'clarify';
+  // «Una tarta de manzana»: de eso no hay; se dice y se enseña lo que sí.
+  const missing = amb.variant ? c.t(`No tenemos ${amb.name} de ${amb.variant}. `, `Non temos ${amb.name} de ${amb.variant}. `) : '';
+  delete amb.variant; // se dice una vez, no en cada repregunta
   c.say({
-    text: c.t(`¿Qué ${amb.name} quieres?`, `¿Que ${amb.name} queres?`),
+    text: missing + c.t(`¿Qué ${amb.name} quieres?`, `¿Que ${amb.name} queres?`),
     chips: amb.candidates.map((id) => {
       const it = c.catalog.byId.get(id);
-      return chipAction(`${it.name} · ${money(it.price_cents, c.lang)}`, { type: 'pick', item_id: id });
+      // Con el tamaño ya dicho («una tarta de 12 raciones»), el precio de ese tamaño.
+      const options = Object.fromEntries(Object.entries(amb.options ?? {}).filter(([g]) => it.options?.includes(g)));
+      return chipAction(`${it.name} · ${money(priceLine(c.catalog, { item_id: id, qty: 1, options }).unit_cents, c.lang)}`, { type: 'pick', item_id: id });
     }),
   });
 }
 
-function askOption(c, line, group) {
+// Un tamaño que no se hace («para 15 personas», «de 30 raciones»): se dice, en vez de callarlo y volver a preguntar.
+// -> { text, over } | null
+function sizeProblem(c, group, asked) {
+  const sizes = choiceSizes(c.catalog, group);
+  if (!asked || !sizes || sizes.includes(asked)) return null;
+  const opt = c.catalog.options[group];
+  const unit = ((c.lang === 'gl' && opt.name_gl) || opt.name || '').toLowerCase();
+  const list = `${sizes.slice(0, -1).join(', ')} ${c.t('o', 'ou')} ${sizes.at(-1)}`;
+  const max = sizes.at(-1);
+  if (asked > max) {
+    return {
+      over: true,
+      text: c.t(
+        `De ${asked} ${unit} no la hacemos: la más grande es de ${max}. Para más, una persona de ${c.biz.name} te prepara un presupuesto.`,
+        `De ${asked} ${unit} non a facemos: a máis grande é de ${max}. Para máis, unha persoa de ${c.biz.name} prepárache un orzamento.`,
+      ),
+    };
+  }
+  const next = sizes.find((n) => n > asked);
+  return {
+    over: false,
+    text: c.t(
+      `De ${asked} ${unit} no la hacemos: es de ${list}${next ? ` (para ${asked}, la de ${next})` : ''}.`,
+      `De ${asked} ${unit} non a facemos: é de ${list}${next ? ` (para ${asked}, a de ${next})` : ''}.`,
+    ),
+  };
+}
+
+function askOption(c, line, group, problem = null) {
   const opt = c.catalog.options[group];
   c.state.awaiting = 'option';
   c.state.pendingOption = { item_id: line.item_id, group };
   const item = c.catalog.byId.get(line.item_id);
+  const question = c.t(`${opt.question?.es ?? `${opt.name} de ${item.name}`}`, `${opt.question?.gl ?? `${opt.name} de ${item.name}`}`);
   c.say({
-    text: c.t(`${opt.question?.es ?? `${opt.name} de ${item.name}`}`, `${opt.question?.gl ?? `${opt.name} de ${item.name}`}`),
-    chips: opt.choices.map((ch) => chipAction(`${ch.name}${ch.delta ? ` · +${money(Math.round(ch.delta * 100), c.lang)}` : ''}`, { type: 'option', item_id: line.item_id, group, choice: ch.id })),
+    text: problem ? `${problem.text} ${question}` : question,
+    chips: [
+      ...opt.choices.map((ch) => chipAction(`${choiceName(ch, c.lang)}${ch.delta ? ` · +${money(Math.round(ch.delta * 100), c.lang)}` : ''}`, { type: 'option', item_id: line.item_id, group, choice: ch.id })),
+      ...(problem?.over ? [chipAction(c.t('Avisar a una persona', 'Avisar a unha persoa'), { type: 'handoff' })] : []),
+    ],
+    ...(problem ? { evidence: [{ step: 'catalog', ok: false, detail: `tamaño que no existe en «${opt.name}»` }] } : {}),
   });
 }
 
@@ -218,7 +260,12 @@ function settlePickup(c) {
   const { signals: s, state } = c;
   const o = state.order;
   if (s.when.ymd) o.ymd = s.when.ymd;
-  if (s.when.min != null) o.min = s.when.min;
+  if (s.when.min != null) {
+    o.min = s.when.min;
+    o.part = null;
+  } else if (s.when.part) {
+    o.part = s.when.part; // «el domingo por la tarde»: se comprueba que ese rato esté abierto
+  }
   if (s.asap && !(s.when.min != null)) o.asap = true;
   if (s.when.relMin) o.rel = s.when.relMin;
   if (o.asap || o.rel) {
@@ -331,7 +378,13 @@ function orderStepInner(c) {
       c.say({
         text: c.t(`Con ${count} unidades ya es un pedido grande (el máximo por aquí son ${max}). Lo gestiona una persona: llama al ${biz.phone} o pídeme que la avise.`, `Con ${count} unidades xa é un pedido grande (o máximo por aquí son ${max}). Xestiónao unha persoa: chama ao ${biz.phone} ou pídeme que a avise.`),
         chips: [chipAction(c.t('Avisar a una persona', 'Avisar a unha persoa'), { type: 'handoff' })],
+        evidence: [{ step: 'policy', ok: false, detail: `pedido de ${count} unidades > máximo ${max}` }],
       });
+      // Con el pedido vacío no se pregunta «¿qué te preparo?» a continuación: la persona decide si avisa o pide menos.
+      if (!o.lines.length) {
+        state.awaiting = 'items';
+        return undefined;
+      }
     } else {
       o.lines = next.lines;
       changed = true;
@@ -352,6 +405,21 @@ function orderStepInner(c) {
         changed = true;
         if (pend && pend.group === so.group) state.pendingOption = null;
       }
+    }
+  }
+  // La respuesta a «¿Para cuántas raciones?» escrita a mano: «12», «doce», «la de 12», «la grande».
+  let wrongSize = null;
+  const pending = state.pendingOption;
+  if (state.awaiting === 'option' && pending) {
+    const picked = pickChoice(c.catalog, pending.group, s.text);
+    if (picked?.choice) {
+      for (const line of o.lines) {
+        if (line.item_id === pending.item_id && !line.options[pending.group]) line.options[pending.group] = picked.choice;
+      }
+      state.pendingOption = null;
+      changed = true;
+    } else if (picked?.unknown) {
+      wrongSize = picked.unknown;
     }
   }
   for (const amb of f.ambiguous) {
@@ -382,6 +450,8 @@ function orderStepInner(c) {
   }
 
   // 3. Aclarar productos ambiguos.
+  // «Una tarta para 30 personas»: el tamaño se dijo antes de saber qué tarta; se recuerda para contestarlo después.
+  if (f.ambiguous.length && sizeAsked(s.text)) o.size_hint = sizeAsked(s.text);
   if (!state.clarify && state.queue.length) state.clarify = state.queue.shift();
   if (changed && o.lines.length && !state.clarify) {
     c.say({ text: summaryLine(c), cards: [orderCard(c, 'draft')], summary: true });
@@ -393,7 +463,11 @@ function orderStepInner(c) {
 
   // 5. Opciones obligatorias.
   const missing = missingOption(c);
-  if (missing) return askOption(c, missing.line, missing.group);
+  if (missing) {
+    const problem = sizeProblem(c, missing.group, wrongSize ?? sizeAsked(s.text) ?? o.size_hint);
+    o.size_hint = null;
+    return askOption(c, missing.line, missing.group, problem);
+  }
 
   // 6. Recogida.
   const check = verifyPickup(c);
@@ -438,11 +512,21 @@ function orderStepInner(c) {
   if (check.need === 'date' || check.need === 'pickup') return askPickup(c);
   if (check.need === 'pickup_time') {
     state.awaiting = 'pickup';
-    const slots = check.av.slots;
+    const all = check.av.slots;
+    const inPart = all.filter((x) => inDayPart(o.part, x.min));
+    // «El domingo por la tarde» y los domingos solo se abre por la mañana: se dice, no se ofrecen horas sin más.
+    const open = dayRanges(c.biz, o.ymd).map(([a, b]) => `${fmtTime(a)}–${fmtTime(b)}`).join(c.t(' y ', ' e '));
+    const day = dayRel(o.ymd, c.lang, c.now);
+    const when = partLabel(o.part, c.lang);
+    const lead = o.part && !inPart.length
+      ? c.t(`${day} ${when} no puedo dejártelo (ese día abrimos ${open}). `.replace(/^./, (x) => x.toUpperCase()), `${day} ${when} non podo deixarcho (ese día abrimos ${open}). `.replace(/^./, (x) => x.toUpperCase()))
+      : '';
+    const slots = inPart.length ? inPart : all;
+    if (lead) o.part = null;
     return c.say({
-      text: c.t(`¿A qué hora lo recoges ${dayRel(o.ymd, c.lang, c.now)}?`, `¿A que hora o recolles ${dayRel(o.ymd, c.lang, c.now)}?`),
+      text: lead + c.t(`¿A qué hora lo recoges ${day}?`, `¿A que hora o recolles ${day}?`),
       chips: timeChips(c, slots),
-      evidence: [{ step: 'pickup', ok: true, detail: `${slots.length} huecos el ${o.ymd}` }],
+      evidence: [{ step: 'pickup', ok: !lead, detail: lead ? `sin huecos ${o.part ?? 'en esa parte del día'} el ${o.ymd}` : `${slots.length} huecos el ${o.ymd}` }],
     });
   }
 

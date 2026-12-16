@@ -61,15 +61,20 @@ Se decide en orden, y gana la primera que encaje. El orden es parte del diseño:
 | ----- | --------------------- | --------------------------------------------------------------------- |
 | 1     | `refuse`              | Tarjeta, inyección, abuso o una regla del negocio                     |
 | 2     | `handoff`             | Pide una persona, o toca un tema de `handoff_topics`                  |
-| 3     | `cancel`              | Cancela y no menciona productos                                       |
-| 4     | `yes`, `no`           | Se esperaba una respuesta y el mensaje es corto                       |
-| 5     | `booking`             | Palabras de reserva, y el negocio reserva                             |
-| 6     | `order`               | Palabras de pedido o productos, y no es una pregunta sobre el proceso |
-| 7     | `booking_unsupported` | Palabras de reserva en un negocio que no reserva                      |
-| 8     | `order_unsupported`   | Pide en un negocio que no vende                                       |
-| 9     | `thanks`, `bye`, `greet` | Actos sueltos                                                      |
-| 10    | `offtopic`            | Chistes, política, programación                                       |
-| 11    | `info`                | Todo lo demás                                                         |
+| 3     | `manage`              | Cambiar o cancelar algo ya pedido («¿puedo cambiar mi pedido?»), fuera de un pedido en curso |
+| 4     | `cancel`              | Cancela y no menciona productos                                       |
+| 5     | `yes`, `no`           | Se esperaba una respuesta y el mensaje es corto                       |
+| 6     | `booking`             | Palabras de reserva, y el negocio reserva. En un local con mesas también «queremos cenar el sábado» o «somos seis el viernes a las nueve» |
+| 7     | `order`               | Palabras de pedido o productos, y no es una pregunta sobre el proceso |
+| 8     | `booking_unsupported` | Palabras de reserva en un negocio que no reserva                      |
+| 9     | `order_unsupported`   | Pide en un negocio que no vende                                       |
+| 10    | `thanks`, `bye`, `greet` | Actos sueltos                                                      |
+| 11    | `offtopic`            | Chistes, política, programación                                       |
+| 12    | `info`                | Todo lo demás                                                         |
+
+`manage` existe porque «pedido» y «reserva» son palabras de pedir y de reservar: «¿puedo cambiar mi pedido?» abría un pedido nuevo. Ahora, si el visitante tiene algo pendiente o confirmado, pasa a una persona; si pregunta cómo se hace, contesta el conocimiento del local; y si no hay nada a su nombre, se le dice.
+
+Pedir un dato tampoco es pedir un producto: «¿me das la receta de la tarta de queso?» nombra una tarta y lleva «me das», pero no es un encargo.
 
 ### Pedir o preguntar
 

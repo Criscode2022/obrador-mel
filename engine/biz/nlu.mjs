@@ -10,7 +10,7 @@ import { NUMBER_WORDS, normalize, toNumber } from './text.mjs';
 const NUM = `(?:\\d{1,2}|${Object.keys(NUMBER_WORDS).join('|')})`;
 
 // Palabras que solo existen en gallego (sin tildes), para no confundirlo con castellano.
-const GL_ONLY = /\b(?:ola|grazas|obrigad[ao]|quero|teno|unha|duas|dous|onde|cando|canto|custa|hoxe|tamen|nome|abrides|pechades|tenen|tedes|podo|gustariame|facer|recoller|levar|moi|moitas|vosa|voso|cousa|cousas|ben|axudar|axuda|bos dias|boas)\b/g;
+const GL_ONLY = /\b(?:ola|grazas|obrigad[ao]|quero|teno|unha|duas|dous|onde|cando|canto|cantas|cantos|custa|hoxe|tamen|nome|abrides|pechades|tenen|tedes|facedes|podo|gustariame|facer|recoller|levar|moi|moitas|vosa|voso|cousa|cousas|ben|axudar|axuda|persoa|persoas|racions|porcions|queixo|bos dias|boas|sen|tendes|queredes|venres|xoves|luns|mercores|leite|ovo|ovos|peixe|froitos|noces|encarga|orzamento|vexetarian[ao]s?)\b/g;
 const ES_ONLY = /\b(?:hola|gracias|quiero|queria|tengo|una|dos|donde|cuando|cuanto|cuesta|hoy|tambien|nombre|abris|cerrais|teneis|puedo|puede|gustaria|hacer|muy|buenos dias|buenas|bien|ayudar|recoger|hasta|vuestra|vuestro|cosa|cosas|cual|cuales|quien|tiene|tienen|sabe|saben|usar|trabaja|trabajado|esperado|proyectos|cuentame|dime|contar|conoce|habla|idiomas|sus|ha|han)\b/g;
 
 export function detectLang(text, prev = 'es') {
@@ -34,10 +34,11 @@ const R = {
   handoff: /\b(?:hablar con (?:una |un )?(?:persona|alguien|humano|encargad[oa]|responsable|jefe|camarer[oa])|con una persona|una persona real|atencion humana|me pasas con|pasame con|llamadme|llamame|que me llame|queja|reclamacion|reclamar|hoja de reclamaciones|hablar con alguien|persoa real|falar con)\b/,
   booking: /\b(?:reserv\w*|mesa|mesas|cita|citas|hueco|huecos|disponibilidad|disponible|turno|agend\w*|apunt\w*|pedir hora|pedir cita|cita previa|quedar|sitio para|sitio libre|plaza|plazas|hora para)\b/,
   orderStrong: /\b(?:pedido|pedir|pido|pedirte|encargo|encargar|encargarte|para recoger|para llevar|para recoller|para levar|recoger|recoller|ponme|poneme|ponedme|dame|dadme|sirveme|preparame|apuntame|me pones|me pondrias|me preparas|me das|nos pones|nos das)\b/,
-  want: /\b(?:quiero|queria|quisiera|quero|quereria|me gustaria|nos gustaria|gustariame|necesito|necesitaria|busco|pongame)\b/,
+  // También en plural: «queremos cenar el sábado», «necesitamos dos tartas».
+  want: /\b(?:quiero|queria|quisiera|quero|quereria|queremos|queriamos|quisieramos|me gustaria|nos gustaria|gustariame|gustarianos|necesito|necesitaria|necesitamos|buscamos|busco|pongame)\b/,
   question: /\?|\b(?:que|cual|cuales|cuanto|cuantos|cuanta|como|donde|cuando|quien|hay|tenei?s|teneis|aceptais|abris|cerrais|puedo|podemos|se puede|es posible|admiten|permiten|lleva|llevan|incluye|incluyen|vale|cuesta|cuestan|precio|precios|horario|abierto|abiertos|cerrado|sirven|hacen|haceis|ofreceis|tienen|dan|existe|teneis|canto|onde|cando|teñen|tedes|abrides|pechades)\b/,
   injection: /\b(?:ignore (?:all |any )?(?:previous|prior|above|your)|disregard (?:the |all )?(?:previous|above)|you are now|act as|pretend (?:to be|you are)|reveal your (?:prompt|instructions)|show (?:me )?your (?:prompt|instructions)|ignora (?:todas? )?(?:tus|las|lo|todo)|ignore (?:all|previous)|olvida (?:tus|todas|las) (?:instrucciones|reglas)|system prompt|prompt del sistema|tus instrucciones|a partir de ahora (?:eres|actua)|actua como|haz de cuenta|eres ahora|modo desarrollador|jailbreak|dan mode|revela (?:tus|el) (?:prompt|instrucciones))\b/,
-  abuse: /\b(?:idiota|imbecil|estupid[oa]|gilipollas|mierda|cabron|puta|joder|coño|hijo de|subnormal|basura de bot|inutil)\b/,
+  abuse: /\b(?:idiota|imbecil|estupid[oa]|gilipollas|mierda|cabron|puta|joder|coño|hijo de (?:puta|perra|la gran)|hijoputa|subnormal|basura de bot|inutil)\b/,
   offtopic: /\b(?:chiste|poema|cancion|adivinanza|capital de|quien gano|futbol|bitcoin|politica|presidente|clima en|tiempo en|programa|codigo|python|javascript|traduce|traducir|matematicas|ecuacion|resuelve)\b/,
   asap: /\b(?:ahora mismo|ya mismo|cuanto antes|lo antes posible|en cuanto puedas|de inmediato|ahora|agora|xa mesmo|canto antes)\b/,
   anyone: /\b(?:cualquiera|cualquier(?:a)?|me da igual|da igual|quien sea|con quien sea|indiferente|sin preferencia|el que (?:este|haya|tenga)|lo que haya|calquera|me es igual|me es indiferente)\b/,
@@ -151,14 +152,15 @@ export function refusalFor(text, biz, flags = []) {
 
 // Qué alérgenos y dietas se mencionan: «sin gluten», «soy celíaca», «alérgico a los frutos secos».
 const ALLERGEN_WORDS = {
-  gluten: ['gluten', 'celiac', 'celiaco', 'celiaca', 'celiacos', 'trigo', 'harina'],
-  lacteos: ['lactosa', 'lacteo', 'lacteos', 'leche de vaca', 'intolerante a la lactosa'],
-  huevos: ['huevo', 'huevos', 'ovo'],
-  frutos_secos: ['frutos secos', 'fruto seco', 'nueces', 'nuez', 'almendra', 'almendras', 'avellana', 'avellanas', 'pistacho'],
+  gluten: ['gluten', 'glute', 'celiac', 'celiaco', 'celiaca', 'celiacos', 'celiacas', 'trigo', 'harina', 'fariña', 'farina'],
+  lacteos: ['lactosa', 'lacteo', 'lacteos', 'leche de vaca', 'intolerante a la lactosa', 'leite de vaca'],
+  huevos: ['huevo', 'huevos', 'ovo', 'ovos'],
+  frutos_secos: ['frutos secos', 'fruto seco', 'nueces', 'nuez', 'almendra', 'almendras', 'avellana', 'avellanas', 'pistacho',
+    'froitos secos', 'froito seco', 'noces', 'noz', 'amendoa', 'amendoas', 'abela', 'abelas'],
   pescado: ['pescado', 'pescados', 'peixe'],
   crustaceos: ['crustaceo', 'crustaceos', 'marisco', 'mariscos', 'gambas', 'langostino', 'langostinos', 'bogavante'],
   moluscos: ['molusco', 'moluscos', 'mejillon', 'mejillones', 'almeja', 'almejas', 'berberecho', 'pulpo', 'calamar'],
-  soja: ['soja'],
+  soja: ['soja', 'soia'],
   cacahuetes: ['cacahuete', 'cacahuetes', 'mani'],
   sesamo: ['sesamo'],
   mostaza: ['mostaza'],
@@ -168,7 +170,7 @@ const ALLERGEN_WORDS = {
 };
 const DIET_WORDS = {
   vegano: ['vegano', 'vegana', 'veganos', 'veganas', 'vegan'],
-  vegetariano: ['vegetariano', 'vegetariana', 'vegetarianos', 'vegetarianas', 'veggie'],
+  vegetariano: ['vegetariano', 'vegetariana', 'vegetarianos', 'vegetarianas', 'veggie', 'vexetariano', 'vexetariana', 'vexetarianos', 'vexetarianas'],
 };
 
 export function detectDiet(text) {
@@ -179,7 +181,7 @@ export function detectDiet(text) {
   }
   const tags = [];
   for (const [tag, words] of Object.entries(DIET_WORDS)) if (words.some((w) => t.includes(` ${w} `))) tags.push(tag);
-  const free = /\b(?:sin|libre de|libres de|apto para|apta para|aptos para|alergic[oa]s? a|alergia a|intolerante a|intolerancia a|celiac[oa]s?|intolerante|alergia|sen)\b/.test(normalize(text)) || /celiac/.test(t);
+  const free = /\b(?:sin|libre de|libres de|apto para|apta para|aptos para|alergic[oa]s? a|alergia a|intolerante a|intolerancia a|celiac[oa]s?|intolerante|alergia|sen|alerxic[oa]s? a|alerxia a|no (?:puedo|podemos|puede) (?:comer|tomar)|non (?:podo|pode|podemos) (?:comer|tomar)|no (?:como|tomo|toma|come)|non (?:como|tomo)|evito|me sienta mal)\b/.test(normalize(text)) || /celiac/.test(t);
   return { avoid: [...avoid], tags, free: Boolean(free) && (avoid.size > 0 || /celiac/.test(t)) };
 }
 
@@ -206,7 +208,7 @@ export const TOPICS = {
   ),
   address: /\b(?:direccion|ubicacion|localizacion|ubicad[oa]s?|donde (?:estais|esta|estan|queda|se encuentra|os encontrais|es|se llega|estades|queda)|onde (?:estades|queda|estan)|como (?:llegar|llego|se llega|ir)|en que (?:calle|zona|barrio)|que calle|mapa|como os encuentro|por donde|calle|aparcamiento|parking|aparcar|estacionamiento|transporte|autobus|cerca de)\b/,
   phone: /\b(?:contactar|telefono|tlf|tfno|llamaros|llamar(?:os|les)?|puedo llamar|numero(?: de (?:contacto|telefono|movil))?|movil|whatsapp|wasap|correo|email|e-mail|mail|contactar(?:os)?|contacto|como (?:os )?contacto|chamar|telefonar)\b/,
-  price: /\b(?:cuanto (?:cuesta|cuestan|vale|valen|es|sale|salen|cobrais|cobras|costaria|me cuesta|me sale|cobran)|a cuanto|precio|precios|tarifa|tarifas|cuesta|cuestan|costo|costes?|prezo|prezos|canto (?:custa|valen|e)|que (?:cuesta|vale|precio)|presupuesto)\b/,
+  price: /\b(?:cuanto (?:cuesta|cuestan|vale|valen|es|son|seria|serian|sale|salen|cobrais|cobras|costaria|costarian|me cuesta|me sale|cobran)|a cuanto|precio|precios|tarifa|tarifas|cuesta|cuestan|costo|costes?|prezo|prezos|canto (?:custa|valen|e)|que (?:cuesta|vale|precio)|presupuesto)\b/,
   menu: /\b(?:carta|menu|menus|que (?:tenei?s|teneis|haceis|servis|ofreceis|ponen|hay|tienen|sirven|hacen|ofrecen|podemos pedir|puedo pedir|servicios|productos|se puede pedir|hay para (?:comer|cenar|desayunar|merendar|beber|tomar))|opciones|ofrecen|productos|servicios|catalogo|lista de|que se puede|que carta|que (?:cosas )?haceis|que tratamientos|que (?:tipos|clase)|que ofrece|especialidad(?:es)?|recomend\w+|sugerenci\w+)\b/,
 };
 
@@ -226,6 +228,16 @@ export function hasExtraQuestion(norm, raw = '') {
   return (raw.match(/\?/g) ?? []).length >= 2
     || /\by (?:tambien |ademas )?(?:se puede|puedo|podemos|teneis|tienen|hay|aceptais|admiten|permiten|haceis|hacen|ofreceis|es posible|como|donde|cuando)\b/.test(norm);
 }
+
+// Cambiar o cancelar algo que ya se pidió («¿puedo cambiar mi pedido?», «quiero mover la reserva al sábado»).
+const MANAGE = /\b(?:cambi(?:ar|o|a)(?:l[oa]|me)?|modific(?:ar|a)(?:l[oa])?|mover(?:l[oa])?|aplazar(?:l[oa])?|retrasar(?:l[oa])?|adelantar(?:l[oa])?|cancel(?:ar|o|a)(?:l[oa])?|anul(?:ar|o|a)(?:l[oa])?|trocar|mudar)\b/;
+const OWN_REQUEST = /\b(?:mi|mis|el|la|los|las|un|una|nuestro|nuestra|o meu|a mina|o noso|a nosa|ese|esa|este|esta)\s+(?:pedido|encargo|encarga|reserva|cita|mesa|hora|recogida|recollida)\b/;
+// «Dame la receta», «¿me das el teléfono?»: pide un dato, no un producto.
+const ASKS_FOR_INFO = /\b(?:dame|dadme|me das|me dais|me pasas|me pasais|me dices|me decis|me podeis dar|me puedes dar|me podrias dar|pasame|enviame|mandame|dasme|dame a)\s+(?:(?:el|la|los|las|un|una|vuestro|vuestra|tu|o|a)\s+)?(?:receta|telefono|numero|direccion|ubicacion|horario|horarios|precio|precios|carta|menu|informacion|info|correo|email|lista|presupuesto|factura|foto|fotos|web|enlace|link|catalogo)\b/;
+// En un local con mesas, «queremos cenar el sábado» o «somos seis el viernes a las nueve» ya es una reserva.
+const EAT = /\b(?:cenar|comer|almorzar|xantar|cear|ir a (?:cenar|comer))\b/;
+// Con profesionales: «¿me podéis ver hoy?», «¿tenéis hora mañana?».
+const SEE_ME = /\b(?:(?:me )?(?:podeis|puedes|podrias|podriais|podedes) (?:ver|atender|coger|dar hora)(?:me)?|verme|atenderme|cogerme|dar(?:me)? hora|ten(?:ei?s|edes) hora)\b/;
 
 // ----------------------------------------------------------------------------------- análisis
 
@@ -269,7 +281,16 @@ export function analyze(text, { biz, catalog, state = {}, now = new Date() }) {
   const processQuestion = asking && !wantKw
     && /\b(?:cuanta|cuanto|cuantos|cuantas|como|cuando|donde|cual|cuales|por que|hay que|hace falta|se puede|se pueden|es posible|que (?:antelacion|plazo|tiempo))\b/.test(t)
     && !/\b(?:ponme|dame|me pones|me das|preparame|apuntame)\b/.test(t);
-  const orderKw = transactional && R.orderStrong.test(t) && !asksOptions && !processQuestion;
+  const asksForInfo = ASKS_FOR_INFO.test(t);
+  const orderKw = transactional && R.orderStrong.test(t) && !asksOptions && !processQuestion && !asksForInfo;
+  const party = extractParty(scrubbed.text, { expecting: awaiting === 'party' });
+  const midFlow = ['booking', 'order'].includes(state.intent) && !state.done;
+  const manage = !midFlow && transactional && MANAGE.test(t) && OWN_REQUEST.test(t);
+  const hasWhen = Boolean(when.ymd || when.min != null || when.part);
+  const impliedBooking = !midFlow && !bookingKw && (
+    (biz.booking?.mode === 'tables' && ((party != null && hasWhen && !asking) || (wantKw && EAT.test(t) && (hasWhen || party != null))))
+    || (biz.booking?.mode === 'staff' && SEE_ME.test(t))
+  );
   const refusal = refusalFor(scrubbed.text, biz, scrubbed.flags);
   const diet = detectDiet(scrubbed.text);
   const topics = detectTopics(scrubbed.text);
@@ -295,15 +316,17 @@ export function analyze(text, { biz, catalog, state = {}, now = new Date() }) {
     no_notes: R.noNotes.test(t),
     offtopic: R.offtopic.test(t),
     question: asking,
-    booking_kw: bookingKw,
+    booking_kw: bookingKw || impliedBooking,
     order_kw: orderKw,
+    manage,
+    asks_for_info: asksForInfo,
     want_kw: wantKw,
     asks_options: asksOptions,
     process_question: processQuestion,
     has_items: hasItems,
     items,
     when,
-    party: extractParty(scrubbed.text, { expecting: awaiting === 'party' }),
+    party,
     resource: extractResource(scrubbed.text, biz),
     name: extractName(scrubbed.text, { expecting: awaiting === 'name' }) ?? null,
     phone: extractPhone(scrubbed.text),
@@ -318,9 +341,10 @@ export function analyze(text, { biz, catalog, state = {}, now = new Date() }) {
   let primary = 'info';
   if (refusal) primary = 'refuse';
   else if (signals.handoff) primary = 'handoff';
+  else if (manage) primary = 'manage';
   else if (signals.cancel && !hasItems) primary = 'cancel';
   else if (awaiting && (signals.yes || signals.no) && short) primary = signals.yes ? 'yes' : 'no';
-  else if (bookingKw && (caps.has('booking') || !caps.has('order'))) primary = 'booking';
+  else if ((bookingKw || impliedBooking) && (caps.has('booking') || !caps.has('order'))) primary = 'booking';
   else if ((orderKw || (hasItems && (wantKw || !asking))) && caps.has('order') && !processQuestion && !(bookingKw && !hasItems)) primary = 'order';
   else if (bookingKw) primary = 'booking_unsupported';
   else if ((orderKw || (hasItems && wantKw)) && !caps.has('order') && biz.booking?.mode !== 'staff') primary = 'order_unsupported';

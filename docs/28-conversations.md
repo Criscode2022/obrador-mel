@@ -149,7 +149,7 @@ El segundo mensaje ya no va al asistente: una persona lleva el caso.
 > ¿A que hora o recolles mañá?
 > [09:30] [10:00] [10:30] [11:00] [12:00] [12:30] [13:00] [13:30] **(24 ms)**
 
-El nombre del producto sigue en castellano porque así está en la carta.
+El nombre del producto sigue en castellano porque así está en la carta. Las raciones tienen nombre en gallego en el catálogo, así que salen como «8 racións».
 
 ## Otra hora
 

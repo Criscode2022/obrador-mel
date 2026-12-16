@@ -16,6 +16,8 @@ import { getBusiness } from './store.mjs';
 
 const SESSION_RE = /^[a-f0-9]{32}$/;
 const CASE_RE = /^EXP-\d{8}-[a-z0-9]+$/i;
+// Identificador que el navegador pone a cada envío y repite en sus reintentos.
+const TURN_RE = /^[a-f0-9]{8,32}$/;
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -138,7 +140,7 @@ const isTerminal = (kase, req) => ['emit', 'refused'].includes(kase.state)
 
 // ------------------------------------------------------------------------------ turno
 
-async function createCase({ slug, session, lang, text }) {
+async function createCase({ slug, session, lang, text, last = null }) {
   const count = await pool.query(
     `SELECT count(*)::int AS n FROM cases WHERE business = $1 AND session_id = $2 AND created_at > now() - interval '1 day'`,
     [slug, session],
@@ -156,7 +158,7 @@ async function createCase({ slug, session, lang, text }) {
   await pool.query(
     `INSERT INTO biz_requests (id, case_id, business, session_id, kind, status, data, dialog)
      VALUES ($1,$2,$3,$4,'inquiry','collecting','{}'::jsonb,$5::jsonb)`,
-    [reqId, id, slug, session, JSON.stringify(freshState(lang))],
+    [reqId, id, slug, session, JSON.stringify({ ...freshState(lang), ...(last ? { last } : {}) })],
   );
   return id;
 }
@@ -172,14 +174,75 @@ export function actionLabel(a, label) {
   return `[${a.type}${a.value != null ? `: ${a.value}` : ''}]`;
 }
 
+// Un envío que ya se atendió (el navegador reintenta porque el proxy cortó a los 26 s, o por una red que falla)
+// no se procesa otra vez: se devuelve lo que se contestó. Sin esto, reintentar «añadir una palmera» añadía dos.
+// -> la respuesta de aquel turno, o null si ese envío no se había atendido.
+async function replay({ slug, session, turn }) {
+  const { rows } = await pool.query(
+    `SELECT m.id, m.case_id, m.created_at FROM messages m JOIN cases c ON c.id = m.case_id
+      WHERE c.business = $1 AND c.session_id = $2 AND m.role = 'user' AND m.meta->>'turn' = $3
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
+    [slug, session, turn],
+  );
+  const sent = rows[0];
+  if (!sent) return null;
+  const all = await messagesOf(sent.case_id, 400);
+  const at = all.findIndex((m) => m.id === sent.id);
+  const replies = [];
+  for (const m of at < 0 ? [] : all.slice(at + 1)) {
+    if (m.role === 'user') break;
+    replies.push(m);
+  }
+  // Si aquel intento se cortó antes de contestar, no hay nada que repetir: se atiende de nuevo.
+  if (!replies.length) return null;
+  const kase = (await pool.query('SELECT state, lang FROM cases WHERE id = $1', [sent.case_id])).rows[0];
+  return {
+    case_id: sent.case_id,
+    mode: 'replay',
+    state: kase.state,
+    lang: kase.lang,
+    user: { id: sent.id, at: iso(sent.created_at) },
+    replies,
+    request: publicRequest(await primaryRequest(sent.case_id)),
+    trace: [],
+  };
+}
+
+// Si las reglas fallan con un mensaje (un caso que nadie previó), la conversación no se rompe: se dice, se deja
+// el pedido o la reserva como estaba y el fallo queda en el registro del motor y en el rastro del expediente.
+function failedTurn({ dialog, lang, business, err }) {
+  const gl = lang === 'gl';
+  return {
+    state: dialog,
+    replies: [{
+      text: gl
+        ? `Lieime con esa mensaxe e non puiden procesala. ¿Podes dicirmo doutra forma? Se o prefires, aviso a unha persoa de ${business.name}.`
+        : `Me he liado con ese mensaje y no he podido procesarlo. ¿Puedes decírmelo de otra forma? Si lo prefieres, aviso a una persona de ${business.name}.`,
+      chips: [{ label: gl ? 'Avisar a unha persoa' : 'Avisar a una persona', action: { type: 'handoff' } }],
+    }],
+    request: null,
+    refused: false,
+    redacted: false,
+    trace: [{ step: 'error', ok: false, detail: String(err instanceof Error ? err.message : err).slice(0, 200) }],
+    signals: { primary: 'error', topic: null },
+    kb: null,
+    info: null,
+  };
+}
+
 // Entrada principal: un mensaje (`text`) o un botón (`action`) del visitante.
 export async function chatTurn({
-  slug, session, caseId, text, action, label, now = new Date(),
+  slug, session, caseId, text, action, label, turnId = null, now = new Date(),
 }) {
   const found = getBusiness(slug);
   if (!found) throw fail(404, 'negocio desconocido');
   checkSession(session);
   const { business, catalog } = found;
+  const turnKey = TURN_RE.test(String(turnId ?? '')) ? String(turnId) : null;
+  if (turnKey) {
+    const again = await replay({ slug, session, turn: turnKey });
+    if (again) return again;
+  }
   const act = action ? cleanAction(action) : null;
   const raw = act ? '' : String(text ?? '').trim().slice(0, MAX_TEXT);
   if (!act && !raw) throw fail(400, 'mensaje vacío');
@@ -190,7 +253,7 @@ export async function chatTurn({
 
   if (act && (act.type === 'change_accept' || act.type === 'change_reject')) {
     if (!kase || !primary) throw fail(404, 'conversación no encontrada');
-    return changeAnswer({ kase, primary, act, label, slug, business, now });
+    return changeAnswer({ kase, primary, act, label, slug, business, now, turnKey });
   }
 
   let mode = 'continue';
@@ -203,7 +266,10 @@ export async function chatTurn({
   }
   if (mode === 'new') {
     const lang = primary?.dialog?.lang ?? 'es';
-    const id = await createCase({ slug, session, lang, text: raw || ' ' });
+    // Cada pregunta contestada cierra su expediente, pero la conversación sigue: «¿y los lunes?» tras preguntar el
+    // horario llega a un expediente nuevo y tiene que saber de qué se venía hablando.
+    const last = primary?.kind === 'info' && ['answered', 'reviewed'].includes(primary.status) ? primary.dialog?.last ?? null : null;
+    const id = await createCase({ slug, session, lang, text: raw || ' ', last });
     kase = (await loadCase(slug, session, id));
     primary = await primaryRequest(id);
   }
@@ -211,7 +277,12 @@ export async function chatTurn({
 
   // Mensaje del visitante.
   const shown = act ? actionLabel(act, label) : scrubbed.text;
-  const userMsg = await addMessage(id, 'user', shown, act ? { action: act } : (scrubbed.flags.length ? { redacted: scrubbed.flags } : null));
+  const userMeta = {
+    ...(act ? { action: act } : {}),
+    ...(!act && scrubbed.flags.length ? { redacted: scrubbed.flags } : {}),
+    ...(turnKey ? { turn: turnKey } : {}),
+  };
+  const userMsg = await addMessage(id, 'user', shown, Object.keys(userMeta).length ? userMeta : null);
 
   if (mode === 'human') {
     await addEvent(id, 'customer.message', { chars: raw.length });
@@ -224,18 +295,24 @@ export async function chatTurn({
     return { case_id: id, mode, state: kase.state, user: { id: userMsg.id, at: iso(userMsg.at) }, replies: [{ id: m.id, role: 'assistant', text: reply.text, meta: null, at: iso(m.at) }], request: publicRequest(primary), trace: [] };
   }
 
-  // Historia reciente para las consultas de seguimiento («¿y el domingo?»).
+  // Historia reciente para las consultas de seguimiento («¿y el domingo?»): lo último que se dijo este visitante
+  // y el asistente en este negocio, aunque fuera en el expediente anterior (cada pregunta contestada abre otro).
   const hist = await pool.query(
-    `SELECT role, content FROM messages WHERE case_id = $1 AND id <> $2 AND role IN ('user','assistant')
-      ORDER BY created_at DESC LIMIT 4`,
-    [id, userMsg.id],
+    `SELECT m.role, m.content FROM messages m JOIN cases c ON c.id = m.case_id
+      WHERE c.business = $1 AND c.session_id = $2 AND m.id <> $3 AND m.role IN ('user','assistant')
+        AND m.created_at > now() - interval '30 minutes'
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 4`,
+    [slug, session, userMsg.id],
   );
   const history = hist.rows.reverse().map((r) => ({ role: r.role, text: r.content }));
 
   const dialog = primary.dialog ?? freshState(kase.lang);
   const own = await ownBlocks(slug, session);
+  // Algo que el visitante ya tiene en marcha: pendiente, con un cambio propuesto, o confirmado y todavía por venir.
+  // Cambiarlo o cancelarlo es cosa de una persona del local.
   const hasPending = mode === 'aside' || (await pool.query(
-    `SELECT 1 FROM biz_requests WHERE business = $1 AND session_id = $2 AND status = 'pending' AND kind IN ('booking','order') LIMIT 1`,
+    `SELECT 1 FROM biz_requests WHERE business = $1 AND session_id = $2 AND kind IN ('booking','order')
+        AND (status IN ('pending','change_proposed') OR (status = 'confirmed' AND slot_start > now())) LIMIT 1`,
     [slug, session],
   )).rowCount > 0;
 
@@ -245,9 +322,15 @@ export async function chatTurn({
     const a = await answerFromKb({ biz: business, slug, text: q, lang: c.lang, hits: r.hits, history, now });
     return { ...a, hits: r.hits, degraded: r.degraded, retrieve_ms: r.ms };
   };
-  const out = await turn({
-    biz: business, catalog, state: dialog, input: act ? { action: act } : { text: raw }, now, own, hasPending, kbAnswer, history,
-  });
+  let out;
+  try {
+    out = await turn({
+      biz: business, catalog, state: dialog, input: act ? { action: act } : { text: raw }, now, own, hasPending, kbAnswer, history,
+    });
+  } catch (err) {
+    process.stdout.write(`${new Date().toISOString()} ERROR turno ${slug} ${id}: ${err instanceof Error ? err.stack : err}\n`);
+    out = failedTurn({ dialog, lang: dialog.lang ?? kase.lang, business, err });
+  }
 
   // ---------------------------------------------------------------- persistencia
   const lang = out.state.lang ?? kase.lang ?? 'es';
@@ -403,13 +486,15 @@ function rescheduled(card, when, lang, now) {
   return { ...card, rows };
 }
 
-async function changeAnswer({ kase, primary, act, label, slug, business, now }) {
+async function changeAnswer({ kase, primary, act, label, slug, business, now, turnKey = null }) {
   const id = kase.id;
   if (primary.status !== 'change_proposed' || !primary.data?.proposed) {
     throw fail(409, 'No hay ningún cambio pendiente de responder.');
   }
   const lang = primary.data.lang === 'gl' ? 'gl' : 'es';
-  const userMsg = await addMessage(id, 'user', label || (act.type === 'change_accept' ? 'Acepto la nueva hora' : 'No me va bien'), { action: act });
+  // La etiqueta del botón la manda el navegador: se limpia como cualquier otro texto antes de guardarla.
+  const shown = label ? scrub(label).text.slice(0, 80) : (act.type === 'change_accept' ? 'Acepto la nueva hora' : 'No me va bien');
+  const userMsg = await addMessage(id, 'user', shown, { action: act, ...(turnKey ? { turn: turnKey } : {}) });
   const p = primary.data.proposed;
   let reply;
   if (act.type === 'change_accept') {

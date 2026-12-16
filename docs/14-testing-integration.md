@@ -24,7 +24,7 @@ process.env.QDRANT_URL = 'http://127.0.0.1:9';
 
 | Grupo                | Tests | Comprueba                                                                          |
 | -------------------- | ----- | ---------------------------------------------------------------------------------- |
-| Confirmar y cerrar   | 5     | Solo se cierra si alguien confirma; rastro en orden; markdown; rechazar; no decidir dos veces |
+| Confirmar y cerrar   | 5     | Solo se cierra si alguien confirma; rastro en orden; markdown; rechazar; no decidir dos veces, ni con dos pulsaciones a la vez ni reintentando un envío |
 | Otra hora            | 4     | Aceptar mueve el pedido y su tarjeta; rechazar lo devuelve; idioma; huecos inexistentes |
 | Una persona responde | 3     | Pregunta sin respuesta, revisión y respuesta sin modelo                            |
 | Varias conversaciones | 4    | Pregunta aparte, otro pedido, tras cerrar, y la agenda                             |

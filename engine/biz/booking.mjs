@@ -2,23 +2,19 @@
 // en uno, se comprueba la disponibilidad en el motor y, con todo claro, se deja una solicitud
 // PENDIENTE para que la confirme una persona del local. Aquí nunca se confirma nada.
 import {
-  addDaysYmd, dayRanges, daysBetween, fmtTime, isoAt, nearestSlots, staffAvailability, tableAvailability, tableDuration, todayYmd, windowProblem,
+  addDaysYmd, dayRanges, daysBetween, fmtTime, inDayPart, isClosedDate, isoAt, nearestSlots, staffAvailability, tableAvailability, tableDuration,
+  todayYmd, windowProblem,
 } from './avail.mjs';
 import { chipAction, identity } from './ctx.mjs';
 import { weekendDays } from './dates.mjs';
-import { L, dayLong, dayRel, dayShort, money } from './format.mjs';
+import {
+  L, dayLong, dayRel, dayShort, money, partLabel,
+} from './format.mjs';
 
 const MAX_SLOT_CHIPS = 8;
 
 const isStaff = (c) => c.biz.booking.mode === 'staff';
-const partOk = (part, min) => {
-  if (!part) return true;
-  if (part === 'morning') return min < 13 * 60;
-  if (part === 'lunch') return min >= 12 * 60 && min < 17 * 60;
-  if (part === 'afternoon') return min >= 15 * 60;
-  if (part === 'dinner' || part === 'night') return min >= 19 * 60 + 30;
-  return true;
-};
+const partOk = inDayPart;
 
 function servicesOf(c) {
   return (c.state.booking.services ?? []).map((id) => c.catalog.byId.get(id)).filter(Boolean);
@@ -105,7 +101,8 @@ function askService(c) {
   const featured = items.filter((i) => i.popular).slice(0, 6);
   const list = featured.length ? featured : items.slice(0, 6);
   c.say({
-    text: c.t('¿Qué te gustaría reservar? Puedes escribirlo («corte y barba») o elegir uno.', '¿Que che gustaría reservar? Podes escribilo («corte e barba») ou elixir un.'),
+    text: c.biz.booking.service_prompt?.[c.lang === 'gl' ? 'gl' : 'es']
+      ?? c.t('¿Qué te gustaría reservar? Puedes escribirlo o elegir uno.', '¿Que che gustaría reservar? Podes escribilo ou elixir un.'),
     chips: list.map((i) => chipAction(i.name, { type: 'set', field: 'service', value: i.id })),
   });
 }
@@ -219,7 +216,7 @@ function explainWindow(c, problem, ymd) {
   if (problem === 'past') return c.t('Ese día ya pasó.', 'Ese día xa pasou.');
   if (problem === 'too_far') return c.t(`Solo reservo con un máximo de ${horizon} días de antelación.`, `So reservo cun máximo de ${horizon} días de antelación.`);
   if (problem === 'closed') {
-    const holiday = (c.biz.closed_dates ?? []).includes(ymd);
+    const holiday = isClosedDate(c.biz, ymd);
     return holiday
       ? c.t(`${dayRel(ymd, c.lang, c.now)} es festivo y cerramos.`.replace(/^./, (x) => x.toUpperCase()), `${dayRel(ymd, c.lang, c.now)} é festivo e pechamos.`.replace(/^./, (x) => x.toUpperCase()))
       : c.t(`${dayRel(ymd, c.lang, c.now)} no abrimos.`.replace(/^./, (x) => x.toUpperCase()), `${dayRel(ymd, c.lang, c.now)} non abrimos.`.replace(/^./, (x) => x.toUpperCase()));
@@ -412,7 +409,24 @@ function bookingStepInner(c) {
     if (b.min == null) {
       const av = availability(c, b.ymd);
       const slots = av.slots.filter((x) => partOk(b.part, x.min));
-      if (!slots.length) return offerAlternatives(c, av, c.t(`${dayRel(b.ymd, c.lang, c.now)} no me queda hueco${whoFor(c)}.`.replace(/^./, (x) => x.toUpperCase()), `${dayRel(b.ymd, c.lang, c.now)} non me queda oco${whoFor(c)}.`.replace(/^./, (x) => x.toUpperCase())));
+      if (!slots.length) {
+        // «Cenar el domingo» donde los domingos solo se sirve a mediodía: no es que esté lleno, es que no se abre.
+        const ranges = dayRanges(biz, b.ymd);
+        const served = !b.part || ranges.some(([x, y]) => {
+          for (let t = x; t < y; t += 30) if (partOk(b.part, t)) return true;
+          return false;
+        });
+        if (!served) {
+          const day = dayRel(b.ymd, c.lang, c.now);
+          const when = partLabel(b.part, c.lang);
+          const open = ranges.map(([x, y]) => `${fmtTime(x)}–${fmtTime(y)}`).join(c.t(' y ', ' e '));
+          b.part = null;
+          return offerAlternatives(c, av, isStaff(c)
+            ? c.t(`${day} ${when} no abrimos (ese día, ${open}).`.replace(/^./, (x) => x.toUpperCase()), `${day} ${when} non abrimos (ese día, ${open}).`.replace(/^./, (x) => x.toUpperCase()))
+            : c.t(`${day} ${when} no hay servicio (ese día, ${open}).`.replace(/^./, (x) => x.toUpperCase()), `${day} ${when} non hai servizo (ese día, ${open}).`.replace(/^./, (x) => x.toUpperCase())));
+        }
+        return offerAlternatives(c, av, c.t(`${dayRel(b.ymd, c.lang, c.now)}${b.part ? ` ${partLabel(b.part, c.lang)}` : ''} no me queda hueco${whoFor(c)}.`.replace(/^./, (x) => x.toUpperCase()), `${dayRel(b.ymd, c.lang, c.now)}${b.part ? ` ${partLabel(b.part, c.lang)}` : ''} non me queda oco${whoFor(c)}.`.replace(/^./, (x) => x.toUpperCase())));
+      }
       state.awaiting = 'time';
       const lead = isStaff(c)
         ? c.t(`${durationNote(c)}Estas son las horas libres ${dayRel(b.ymd, c.lang, c.now)}:`, `${durationNote(c)}Estas son as horas libres ${dayRel(b.ymd, c.lang, c.now)}:`)

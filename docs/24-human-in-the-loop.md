@@ -54,6 +54,8 @@ collecting ───────────────────────
 4. Marca la solicitud como `confirmed`.
 5. Deja el mensaje para el cliente, con la tarjeta en verde.
 
+Los pasos van juntos y de uno en uno por visitante: dos pulsaciones de «Confirmar» a la vez no leen el mismo estado. La primera confirma; la segunda recibe un 409, y hay una sola aprobación y un solo evento.
+
 El cliente lo ve en el chat en menos de 2,5 segundos, porque está consultando novedades.
 
 ```

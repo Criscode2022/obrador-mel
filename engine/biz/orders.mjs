@@ -9,13 +9,28 @@ const CONNECTORS = new Set([
   'otros', 'otras', 'pedido', 'pedir', 'pido', 'pedirte', 'hacer', 'recoger', 'llevar', 'recoller', 'levar', 'que',
   'unos', 'unas', 'poner', 'ponedme', 'poneme', 'si', 'vale', 'ok', 'perfecto', 'ya', 'solo', 'sola', 'tambien',
 ]);
+// Palabras que acompañan a un número sin ser un producto. Se guardan también en singular, que es como se comparan.
 const NOT_PRODUCTS = new Set([
-  'pedido', 'hora', 'horas', 'minuto', 'minutos', 'vez', 'persona', 'personas', 'pregunta', 'duda', 'favor',
+  'pedido', 'hora', 'horas', 'minuto', 'minutos', 'vez', 'veces', 'persona', 'personas', 'pregunta', 'duda', 'favor',
   'momento', 'cosa', 'algo', 'rato', 'poco', 'dia', 'dias', 'mesa', 'cita', 'reserva', 'tarde', 'manana',
-  'noche', 'semana', 'mes', 'euro', 'euros', 'ahora', 'consulta', 'pedirlo', 'recogida', 'nombre',
-]);
+  'noche', 'semana', 'mes', 'meses', 'euro', 'euros', 'ahora', 'consulta', 'pedirlo', 'recogida', 'nombre',
+  // Gente, medidas y días, también en gallego: «12 persoas», «45 años» o «el 14 viernes» no piden un producto.
+  'persoa', 'persoas', 'racion', 'raciones', 'racions', 'porcion', 'porciones', 'porcions', 'comensal', 'comensales',
+  'invitado', 'invitados', 'adulto', 'adultos', 'nino', 'ninos', 'nina', 'ninas', 'neno', 'nenos', 'gente', 'xente',
+  'ano', 'anos', 'gramo', 'gramos', 'kilo', 'kilos', 'quilo', 'quilos', 'kg', 'litro', 'litros', 'unidad', 'unidades',
+  'cousa', 'cousas', 'noite', 'mana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'sabados',
+  'domingo', 'domingos', 'luns', 'mercores', 'xoves', 'venres',
+].flatMap((w) => [w, singular(w)]));
 const REMOVE_RE = /\b(?:quita|quitame|quitar|quitalo|borra|borrar|elimina|eliminar|saca|sacar|cancela|cancelar|retira|sin el|sin la|ya no quiero|no quiero|no pongas|olvida)\b/;
 const SET_RE = /\b(?:mejor|cambia|cambiar|cambialo|que sean|que sea|nada mas|en vez de|modifica)\b/;
+
+// Tras «tarta de…» no son un sabor: una ocasión, un momento o una forma de hablar.
+const VARIANT_STOP = new Set([
+  'encargo', 'regalo', 'temporada', 'casa', 'postre', 'cumpleanos', 'cumpleano', 'cumple', 'boda', 'comunion', 'bautizo',
+  'aniversario', 'fiesta', 'celebracion', 'siempre', 'verdad', 'calidad', 'obrador', 'local', 'tamano', 'este', 'esta',
+  'esas', 'esos', 'estas', 'estos', 'aqui', 'alli', 'vuestra', 'vuestro', 'vuestras', 'vuestros', 'todo', 'toda', 'todas',
+  'todos', 'cual', 'cuales', 'tipo', 'clase', 'sabor', 'sabores', 'precio', 'navidad', 'reyes', 'diseno', 'fondant',
+].flatMap((w) => [w, singular(w)]));
 
 // «media docena de» → 6, «una docena de» → 12, «un par de» → 2, antes de trocear.
 const prenumber = (text) => normalize(text)
@@ -37,8 +52,9 @@ function quantityAt(tokens, i) {
   }
   if ((t === 'un' || t === 'unha') && tokens[i + 1] === 'par') return { qty: 2, len: tokens[i + 2] === 'de' ? 3 : 2 };
   if (t === 'par' && tokens[i + 1] === 'de') return { qty: 2, len: 2 };
+  // Hasta 999: «40 palmeras» son 40 y el máximo del negocio decide; antes un número mayor de 30 se perdía y quedaba 1.
   const n = toNumber(t);
-  if (n && n <= 30) return { qty: n, len: 1 };
+  if (n && n <= 999) return { qty: n, len: 1 };
   return null;
 }
 
@@ -83,6 +99,16 @@ const sameTokens = (tokens, i, phrase) => phrase.every((p, k) => tokens[i + k] !
 
 const AND = new Set(['y', 'e']);
 const OTHER = new Set(['otro', 'otra', 'otros', 'otras']);
+// Tras estas palabras empieza un producto: «ponme con leche», «también con leche».
+const ASKS = new Set(['ponme', 'pon', 'poneme', 'ponedme', 'dame', 'dadme', 'quiero', 'queria', 'quisiera', 'quero', 'tambien', 'ademas', 'mas']);
+
+// «^con leche» nombra un café solo al empezar la frase, tras una cantidad («dos con leche») o tras pedir
+// («ponme con leche»). En «dos capuchinos descafeinados con leche sin lactosa» es la leche del capuchino.
+function weakAllowed(tokens, i) {
+  if (i === 0) return true;
+  const prev = tokens[i - 1];
+  return Boolean(quantityAt(tokens, i - 1)) || OTHER.has(prev) || ASKS.has(prev);
+}
 
 function phraseTokens(phrase) {
   return String(phrase).replace(/^\^/, '').split(' ').filter(Boolean);
@@ -209,7 +235,7 @@ export function findItems(text, catalog) {
     if (used[i]) continue;
     for (const p of index) {
       if (!sameTokens(tokens, i, p.tokens)) continue;
-      if (p.weak && i > 0 && used[i - 1]) continue;
+      if (p.weak && !weakAllowed(tokens, i)) continue;
       matches.push({ start: i, end: i + p.tokens.length, itemId: p.itemId, ambiguous: p.ambiguous });
       for (let k = i; k < i + p.tokens.length; k += 1) used[k] = true;
       break;
@@ -256,18 +282,31 @@ export function findItems(text, catalog) {
   for (let i = 0; i < tokens.length; i += 1) {
     if (used[i]) continue;
     for (const p of phrasesOpt) {
-      if (!p.tokens.every((w, k) => tokens[i + k] === w && !used[i + k])) continue;
-      options.push({ ...p, at: i });
+      if (!p.tokens.every((w, k) => tokens[i + k] != null && !used[i + k] && singular(tokens[i + k]) === singular(w))) continue;
+      // «dos de 12», «otra de 20»: cuántas llevan esa opción.
+      const before = i > 0 && !used[i - 1] ? (OTHER.has(tokens[i - 1]) ? 1 : quantityAt(tokens, i - 1)?.qty ?? null) : null;
+      options.push({ ...p, at: i, qty: before });
       for (let k = i; k < i + p.tokens.length; k += 1) used[k] = true;
       break;
     }
   }
   const lines = [];
   const ambiguous = [];
+  // «Una tarta de manzana»: «tarta» se entiende, «de manzana» no es ninguna de la carta. Se guarda para decirlo.
+  const categoryWords = new Set(catalog.categories.flatMap((c) => [c.id, c.name, ...(c.aliases ?? [])])
+    .flatMap((x) => normalize(x).split(/[^a-z0-9]+/)).filter(Boolean).map(singular));
+  const variantOf = (m) => {
+    const w = tokens[m.end + 1];
+    if (tokens[m.end] !== 'de' || !w || used[m.end + 1] || w.length < 4) return null;
+    const stem = singular(w);
+    if (CONNECTORS.has(w) || NOT_PRODUCTS.has(stem) || VARIANT_STOP.has(stem) || categoryWords.has(stem) || quantityAt(tokens, m.end + 1)) return null;
+    return w;
+  };
   for (const m of matches) {
     if (m.ambiguous) {
       const amb = catalog.ambiguous[m.ambiguous];
-      ambiguous.push({ key: m.ambiguous, name: amb.name, qty: m.qty, candidates: amb.candidates, options: {}, at: m.start });
+      const variant = variantOf(m);
+      ambiguous.push({ key: m.ambiguous, name: amb.name, qty: m.qty, candidates: amb.candidates, options: {}, at: m.start, ...(variant ? { variant } : {}) });
     } else {
       lines.push({ item_id: m.itemId, qty: m.qty, options: {}, at: m.start, fuzzy: Boolean(m.fuzzy) });
     }
@@ -282,8 +321,19 @@ export function findItems(text, catalog) {
     return ambiguous.find((a) => a.key === opt.group) ?? ambiguous[ambiguous.length - 1] ?? null;
   };
   const strayOptions = [];
+  // «Dos tartas de queso, una de 8 y otra de 12»: la segunda opción distinta se lleva su parte a una línea nueva.
+  const split = (line, opt) => {
+    const from = line.qty >= 2 ? line : lines.find((l) => l.item_id === line.item_id && l.qty >= 2 && l.options[opt.group]);
+    if (!from) return false;
+    const take = Math.min(opt.qty ?? 1, from.qty - 1);
+    from.qty -= take;
+    lines.splice(lines.indexOf(line) + 1, 0, { ...line, qty: take, options: { ...line.options, [opt.group]: opt.choice } });
+    return true;
+  };
   for (const opt of options) {
     const t = target(opt);
+    const clash = t && 'item_id' in t && t.options[opt.group] && t.options[opt.group] !== opt.choice;
+    if (clash && split(t, opt)) continue;
     if (t) t.options[opt.group] = opt.choice;
     else if (!catalog.ambiguous?.[opt.group]) strayOptions.push({ group: opt.group, choice: opt.choice });
     else if (catalog.ambiguous?.[opt.group]) {
@@ -295,6 +345,7 @@ export function findItems(text, catalog) {
   // Lo que pidió y no está en la carta: «una pizza».
   const unknown = [];
   for (let i = 0; i < tokens.length - 1; i += 1) {
+    if (used[i]) continue;
     const q = quantityAt(tokens, i);
     if (!q) continue;
     const start = i + q.len;
@@ -367,18 +418,77 @@ export function lineAllergens(catalog, line) {
   return [...set];
 }
 
-export function optionLabel(catalog, line) {
+// ----------------------------------------------------------------- respuesta a «¿cuál?»
+
+const leadingNumber = (text) => {
+  const m = normalize(text).match(/^(\d{1,3})\b/);
+  return m ? Number(m[1]) : null;
+};
+const SIZE_FILLER = new Set(['la', 'a', 'de', 'del', 'para', 'con', 'mejor', 'pues', 'si', 'vale', 'tarta', 'racion', 'racio', 'porcion', 'persona', 'persoa', 'comensal', 'unos', 'unas', 'uno', 'unha']);
+const SMALL = /\b(?:pequen[ao]s?|peque|chic[ao]|menor|minim[ao]|mas pequen[ao])\b/;
+const LARGE = /\b(?:grandes?|mayor|maxim[ao]|mas grande|a mais grande)\b/;
+const MIDDLE = /\b(?:median[ao]|intermedi[ao]|la del medio|a do medio|normal)\b/;
+
+// Lo que la persona contesta cuando se le pregunta por una opción («¿Para cuántas raciones?»): «12», «doce»,
+// «la de 12», «la grande», o el nombre tal cual. -> { choice } | { unknown: 15 } (un número que no existe) | null
+export function pickChoice(catalog, group, text) {
+  const opt = catalog.options?.[group];
+  if (!opt?.choices?.length) return null;
+  const t = normalize(text).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  const words = t.split(' ');
+  const byName = opt.choices.find((c) => [c.id, c.name, c.name_gl, ...(c.aliases ?? [])].filter(Boolean)
+    .some((x) => normalize(x).replace(/[^a-z0-9ñ ]+/g, ' ').trim() === t));
+  if (byName) return { choice: byName.id };
+  const sizes = opt.choices.map((c) => leadingNumber(c.name) ?? leadingNumber(c.id));
+  if (sizes.every((n) => n != null)) {
+    // «una de 12»: el «una» no es el tamaño. Con cualquier otra palabra («a las 5», «el 12») no es una respuesta.
+    const said = words.filter((w) => !['un', 'una', 'unha', 'uno'].includes(w)).map((w) => toNumber(w)).filter((n) => n != null);
+    const plain = words.every((w) => toNumber(w) != null || SIZE_FILLER.has(singular(w)));
+    if (said.length === 1 && plain) {
+      const i = sizes.indexOf(said[0]);
+      return i >= 0 ? { choice: opt.choices[i].id } : { unknown: said[0], sizes };
+    }
+    if (words.length <= 4) {
+      const order = sizes.map((n, i) => [n, i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
+      if (SMALL.test(t)) return { choice: opt.choices[order[0]].id };
+      if (LARGE.test(t)) return { choice: opt.choices[order.at(-1)].id };
+      if (MIDDLE.test(t) && order.length === 3) return { choice: opt.choices[order[1]].id };
+    }
+  }
+  return null;
+}
+
+// «para 15 personas», «de 30 raciones»: el tamaño que se pide, exista o no. -> número | null
+export function sizeAsked(text) {
+  const t = normalize(text);
+  const m = t.match(/\b(\d{1,3}|[a-z]+)\s+(?:personas?|persoas?|raciones|racions|racion|porciones|porcions|comensales|invitados|adultos|ninos)\b/)
+    ?? t.match(/\b(?:para|somos|seremos|seriamos)\s+(\d{1,3}|[a-z]+)\b(?!\s*(?::|h\b|horas|de (?:la|el) ))/);
+  const n = m ? toNumber(m[1]) : null;
+  return n && n > 1 ? n : null;
+}
+
+// Los tamaños de un grupo de opciones numérico («8, 12 o 20 raciones»), de menor a mayor. -> [8, 12, 20] | null
+export function choiceSizes(catalog, group) {
+  const sizes = (catalog.options?.[group]?.choices ?? []).map((c) => leadingNumber(c.name) ?? leadingNumber(c.id));
+  return sizes.length && sizes.every((n) => n != null) ? [...sizes].sort((a, b) => a - b) : null;
+}
+
+// El nombre de una opción en el idioma de la conversación: «8 raciones», «8 racións».
+export const choiceName = (choice, lang = 'es') => (lang === 'gl' && choice.name_gl) || choice.name;
+
+export function optionLabel(catalog, line, lang = 'es') {
   const parts = [];
   for (const [group, choiceId] of Object.entries(line.options ?? {})) {
     const opt = catalog.options?.[group];
     if (!opt || (opt.default && choiceId === opt.default)) continue;
     const choice = opt.choices.find((c) => c.id === choiceId);
-    if (choice) parts.push(opt.required ? choice.name : choice.name.toLowerCase());
+    if (choice) parts.push(opt.required ? choiceName(choice, lang) : choiceName(choice, lang).toLowerCase());
   }
   return parts.join(', ');
 }
 
-export function priceLine(catalog, line) {
+export function priceLine(catalog, line, lang = 'es') {
   const item = catalog.byId.get(line.item_id);
   if (!item) return null;
   let unit = item.price_cents;
@@ -391,7 +501,7 @@ export function priceLine(catalog, line) {
     name: item.name,
     qty: line.qty,
     options: line.options ?? {},
-    option_label: optionLabel(catalog, line),
+    option_label: optionLabel(catalog, line, lang),
     unit_cents: unit,
     total_cents: unit * line.qty,
     allergens: lineAllergens(catalog, line),
@@ -399,8 +509,8 @@ export function priceLine(catalog, line) {
   };
 }
 
-export function priceOrder(catalog, lines) {
-  const priced = lines.map((l) => priceLine(catalog, l)).filter(Boolean);
+export function priceOrder(catalog, lines, lang = 'es') {
+  const priced = lines.map((l) => priceLine(catalog, l, lang)).filter(Boolean);
   return {
     lines: priced,
     count: priced.reduce((n, l) => n + l.qty, 0),

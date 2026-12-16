@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { root } from '../config.mjs';
 import {
-  answerFromKb, chunksOf, collectionOf, factsText, lexical, unsupportedFacts,
+  ANSWERABLE_LEXICAL, answerFromKb, chunksOf, collectionOf, excerpt, factsText, lexical, unsupportedFacts,
 } from './kb.mjs';
 import { getBusiness, parseMarkdown } from './store.mjs';
 
@@ -49,6 +52,12 @@ test('los datos del local van en una sola frase para la búsqueda', () => {
 test('la colección se nombra por negocio', () => {
   assert.equal(collectionOf('pasteleria'), 'kb_pasteleria');
   assert.equal(collectionOf('mi-negocio'), 'kb_mi_negocio');
+  // Un motor de pruebas puede usar sus propias colecciones (KB_PREFIX) y no tocar las de desarrollo.
+  process.env.KB_PREFIX = 'lab_';
+  assert.equal(collectionOf('pasteleria'), 'lab_pasteleria');
+  process.env.KB_PREFIX = 'Nombre raro!';
+  assert.equal(collectionOf('pasteleria'), 'kb_pasteleria');
+  delete process.env.KB_PREFIX;
 });
 
 test('la búsqueda por palabras encuentra la sección correcta', () => {
@@ -56,11 +65,40 @@ test('la búsqueda por palabras encuentra la sección correcta', () => {
   assert.equal(top('¿cómo conservo una tarta en la nevera?'), 'Cómo conservar una tarta');
   assert.equal(top('¿hacéis envíos a domicilio?'), 'Recogida');
   assert.equal(top('¿se pueden congelar las tartas?'), 'Congelar');
+  // evals/search-*.jsonl: preguntas con la sección que las contesta, o sin sección si no está en los documentos.
+  // «tuning» se usó para ajustar sinónimos y raíces; «blind» no, y dice si lo ajustado sirve para preguntas nuevas.
+  const rates = (name) => {
+    const rows = fs.readFileSync(path.join(root, 'evals', `${name}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const headings = new Set(chunks.map((c) => c.heading));
+    const tally = { top1: 0, top3: 0, has: 0, none: 0, noneOk: 0 };
+    for (const row of rows) {
+      for (const h of row.h) assert.ok(headings.has(h), `${name}: «${h}» no es una sección (${row.q})`);
+      const scores = lexical('pasteleria', chunks, row.q);
+      const order = chunks.map((c, i) => [scores[i], c.heading]).sort((a, b) => b[0] - a[0]);
+      if (!row.h.length) {
+        tally.none += 1;
+        if (order[0][0] < ANSWERABLE_LEXICAL) tally.noneOk += 1;
+        continue;
+      }
+      tally.has += 1;
+      const at = order.findIndex(([, h]) => row.h.includes(h));
+      if (at === 0) tally.top1 += 1;
+      if (at >= 0 && at < 3) tally.top3 += 1;
+    }
+    return { top1: tally.top1 / tally.has, top3: tally.top3 / tally.has, none: tally.noneOk / tally.none };
+  };
+  const tuned = rates('search-tuning');
+  assert.ok(tuned.top1 >= 0.8 && tuned.top3 >= 0.95 && tuned.none === 1, `tuning: ${JSON.stringify(tuned)}`);
+  const blind = rates('search-blind');
+  assert.ok(blind.top1 >= 0.7 && blind.top3 >= 0.8 && blind.none === 1, `blind: ${JSON.stringify(blind)}`);
 });
 
 test('los sinónimos acercan las palabras del cliente a las del negocio', () => {
   assert.equal(top('¿tengo sitio para aparcar el coche?'), 'Aparcamiento');
   assert.ok(ranked('¿puedo llevar una tarta en el coche una hora?').slice(0, 4).includes('Transporte'));
+  // La forma de la palabra no importa: «cambiar» encuentra «Cambios», «encargar» encuentra «encargo».
+  assert.equal(top('¿Puedo cambiar mi pedido?'), 'Cambios y cancelaciones');
+  assert.equal(top('¿Con cuánto tiempo tengo que encargar una tarta?'), 'Plazos de encargo');
 });
 
 test('cifras: lo que no está en el contexto es invención', () => {
@@ -101,6 +139,20 @@ test('respuesta: si el modelo falla se usa el texto de la fuente', async () => {
   const out = await answer(async () => { throw new Error('sin respuesta'); });
   assert.equal(out.fallback, true);
   assert.match(out.text, /48 horas/);
+  // De la fuente salen las frases que hablan de lo que se pregunta, no siempre las dos primeras.
+  const text = 'Recoges en el obrador, en el horario de apertura. Si necesitas que sea a una hora concreta, indícalo al encargar. No hacemos envíos a domicilio.';
+  assert.equal(excerpt(text, '¿hacéis envíos a domicilio?'), 'No hacemos envíos a domicilio.');
+  assert.equal(excerpt(text, 'zzz'), 'Recoges en el obrador, en el horario de apertura. Si necesitas que sea a una hora concreta, indícalo al encargar.');
+  // Los sinónimos valen en los dos sentidos, y «puede» no cuenta como palabra de la pregunta.
+  const parking = 'El casco histórico es peatonal. El parking más cercano es el de San Clemente, a cinco minutos andando. Para recoger una tarta grande, puedes dejar el coche en doble fila dos minutos.';
+  assert.equal(excerpt(parking, '¿Dónde se puede aparcar?'), 'El parking más cercano es el de San Clemente, a cinco minutos andando. Para recoger una tarta grande, puedes dejar el coche en doble fila dos minutos.');
+  const down = async () => { throw new Error('caído'); };
+  const hit = (score) => ({ ...HIT, heading: 'Recogida', text, score, lexical: score });
+  const good = await answerFromKb({ biz: business, slug: 'pasteleria', text: '¿hacéis envíos a domicilio?', hits: [hit(0.61)], now: NOW, complete: down });
+  assert.deepEqual([good.fallback, good.no_data, good.text], [true, false, 'No hacemos envíos a domicilio.']);
+  // Sin modelo que lo juzgue y con poca coincidencia, no se contesta con una sección que no viene a cuento.
+  const weak = await answerFromKb({ biz: business, slug: 'pasteleria', text: '¿vendéis entradas para el concierto?', hits: [hit(0.3)], now: NOW, complete: down });
+  assert.deepEqual([weak.no_data, weak.text], [true, '']);
 });
 
 test('respuesta: NO_DATA o una disculpa del modelo pasan a una persona', async () => {

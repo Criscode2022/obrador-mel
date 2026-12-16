@@ -38,7 +38,7 @@ export class BizChat implements OnInit, OnDestroy {
   private lastAsk = 0;
   private poll: ReturnType<typeof setInterval> | null = null;
   private slowTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastSent: { text?: string; action?: ChatAction; label?: string } | null = null;
+  private lastSent: { text?: string; action?: ChatAction; label?: string; turn?: string } | null = null;
 
   protected readonly status = computed(() => statusView(this.request()));
   protected readonly empty = computed(() => this.messages().length === 0);
@@ -172,10 +172,13 @@ export class BizChat implements OnInit, OnDestroy {
     void this.run({ action: { type: 'qty', index, delta }, label: delta > 0 ? 'Una unidad más' : 'Una unidad menos' }, delta > 0 ? 'Una unidad más' : 'Una unidad menos');
   }
 
-  private async run(body: { text?: string; action?: ChatAction; label?: string }, shown: string): Promise<void> {
+  private async run(sent: { text?: string; action?: ChatAction; label?: string; turn?: string }, shown: string): Promise<void> {
     if (this.busy()) return;
     const slug = this.profile().slug;
     this.error.set('');
+    // Cada envío lleva su identificador; «Reintentar» manda el mismo, y el motor devuelve lo que ya contestó en
+    // vez de atenderlo otra vez (un pedido no se duplica porque la red fallara a la vuelta).
+    const body = sent.turn ? sent : { ...sent, turn: this.api.newTurn() };
     this.lastSent = body;
     const tmp: ChatMessage = { id: `tmp-${Date.now()}`, role: 'user', text: shown, meta: null, at: new Date().toISOString() };
     this.messages.update((m) => [...m, tmp]);

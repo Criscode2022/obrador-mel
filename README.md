@@ -109,3 +109,9 @@ Angular 22 (zoneless, signals) · Node 24 · Postgres 16 · Qdrant · Bionic (LM
 There are 30 documents in [`docs/`](docs/README.md), in Spanish, like the product itself. Good places to start: [the overview](docs/01-overview.md), [real conversations](docs/28-conversations.md), [how a turn works](docs/17-conversation-engine.md) and [the decisions behind it](docs/09-decisions.md).
 
 Obrador Mel is fictional. The address, phone and email are invented, and orders placed in the demo are test data.
+
+## License
+
+The code is under the [MIT License](LICENSE), and so are the bakery's invented data and the drawings. These parts have their own terms:
+
+- **The agent skills** in `.agents/skills/` that come from other projects keep their licenses, MIT or Apache 2.0. [SKILLS.lock.md](SKILLS.lock.md) lists each one.

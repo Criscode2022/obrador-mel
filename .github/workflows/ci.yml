@@ -25,6 +25,7 @@ jobs:
     defaults:
       run:
         working-directory: engine
+        shell: bash # stops at a failed test even when its output is piped
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,12 +34,14 @@ jobs:
           cache: npm
           cache-dependency-path: engine/package-lock.json
       - run: npm ci
+      - name: Folder for the test output
+        run: mkdir -p "$RUNNER_TEMP/ci-reports"
       - name: Unit tests
-        run: npm test
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/ci-reports/unit.node.txt"
       - name: Create the tables
         run: npm run schema
       - name: Integration tests against Postgres
-        run: npm run test:integration
+        run: npm run test:integration 2>&1 | tee "$RUNNER_TEMP/ci-reports/integration.node.txt"
       - name: Whole conversations, without the model or Qdrant
         env:
           EVAL_NO_MODEL: "1"
@@ -47,13 +50,23 @@ jobs:
         run: |
           node server.mjs &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8790/health && break; sleep 1; done
-          node ../evals/run.mjs
+          node ../evals/run.mjs 2>&1 | tee "$RUNNER_TEMP/ci-reports/conversations.conversations.txt"
+      # Read by the results job below
+      - name: Keep the test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-engine
+          path: ${{ runner.temp }}/ci-reports
+          if-no-files-found: ignore
+          retention-days: 7
 
   web:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,9 +75,62 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Folder for the test output
+        run: mkdir -p "$RUNNER_TEMP/ci-reports"
       - name: Production server tests
-        run: npm test
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/ci-reports/server.node.txt"
       - name: Build
         run: npm run build
       - name: No inline scripts, which the Content-Security-Policy would block
         run: "! grep -q '<script>' dist/obrador-mel-web/browser/index.html"
+      # Read by the results job below
+      - name: Keep the test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-web
+          path: ${{ runner.temp }}/ci-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # What each suite did in this run, for https://cristiancode.dev. It goes to a fixed release because
+  # that is a public address that needs no token, and a commit or a branch would start a deploy.
+  results:
+    name: Publish the results
+    needs: [engine, web]
+    # Also after a failed job: failures are published like passes.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: ci-results
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Get the test output
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ci-reports-*
+          path: ci-reports
+          merge-multiple: true
+
+      - name: Write results.json
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-results.mjs ci-reports unit.node integration.node server.node conversations.conversations
+
+      - name: Publish results.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh release download ci-results -p results.json -O - 2>/dev/null | jq -r .runNumber || true)
+          if [ "${newest:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "Run $newest is newer than this one, so its results stay."
+            exit 0
+          fi
+          gh release view ci-results > /dev/null 2>&1 || gh release create ci-results --prerelease \
+            --title "CI results" --notes "Written by CI on every push to main: the results of its latest run."
+          gh release upload ci-results results.json --clobber

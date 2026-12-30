@@ -82,7 +82,7 @@ La lección de la primera fila vale para todo el proyecto: una regla como «las 
 - Una web de pastelería completa, con un asistente que lleva un encargo de principio a fin en castellano y gallego.
 - El 100 % de los encargos pasa por una persona: no existe un camino en el código que confirme sin aprobación.
 - Entre 5 y 30 ms por turno sin modelo, y entre 1 y 2,5 s con el modelo cargado, en un Mac mini.
-- 144 tests unitarios, 26 de integración y 10 del servidor web, más 32 conversaciones de extremo a extremo, todos en verde. Los unitarios tardan menos de medio segundo.
+- 146 tests unitarios, 26 de integración y 10 del servidor web, más 32 conversaciones de extremo a extremo, todos en verde. Los unitarios tardan menos de medio segundo.
 - 31 de esas 32 conversaciones pasan sin modelo ni Qdrant: el negocio no depende de la parte que más puede fallar.
 - Con el modelo colgado, la primera pregunta contesta en unos 20 segundos con el texto de la fuente, y las siguientes, al momento. Si Postgres corta las conexiones, el motor sigue en pie.
 - La búsqueda por palabras encuentra la sección correcta a la primera en 9 de las 10 preguntas de ajuste (antes, 7). En las 10 preguntas ciegas sigue en 8: con tan pocas, el ajuste no se nota, y no se tocó nada para que se notara.

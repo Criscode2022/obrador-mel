@@ -4,11 +4,11 @@ title: Testing · visión
 
 # Testing · visión
 
-Obrador Mel tiene **180 tests y 32 conversaciones de extremo a extremo**, todos con `node --test`, sin librerías de testing. La suite unitaria tarda menos de medio segundo y no necesita nada levantado.
+Obrador Mel tiene **182 tests y 32 conversaciones de extremo a extremo**, todos con `node --test`, sin librerías de testing. La suite unitaria tarda menos de medio segundo y no necesita nada levantado.
 
 | Capa                                       | Ficheros | Pruebas | Qué cubre                                                                      |
 | ------------------------------------------ | -------- | ------- | ------------------------------------------------------------------------------ |
-| [Unitarios](./13-testing-unit.md)          | 13       | 144     | Lectura de mensajes, cálculo, un turno completo, validación de datos y rutas   |
+| [Unitarios](./13-testing-unit.md)          | 13       | 146     | Lectura de mensajes, cálculo, un turno completo, validación de datos y rutas   |
 | [Integración](./14-testing-integration.md) | 2        | 36      | El recorrido entero contra Postgres, y el servidor web como proceso real       |
 | [Conversaciones](./15-testing-e2e.md)      | 1        | 32      | Conversaciones por HTTP contra el motor en marcha                              |
 | [CI](./16-testing-ci.md)                   | —        | —       | Todo lo anterior en cada push, menos la conversación que necesita el modelo    |

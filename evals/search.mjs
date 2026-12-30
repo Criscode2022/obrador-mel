@@ -1,7 +1,7 @@
 // Calidad de la búsqueda en el conocimiento del obrador: para cada pregunta de search-*.jsonl, ¿sale arriba la
 // sección que la contesta? Y para lo que no está en los documentos, ¿se queda sin respuesta?
 //   node evals/search.mjs             por palabras (sin modelo ni Qdrant): lo mismo que comprueban los tests
-//   node evals/search.mjs --hybrid    palabras + embeddings, como en una conversación (necesita Bionic y Qdrant)
+//   node evals/search.mjs --hybrid    palabras + embeddings, como en una conversación (necesita el modelo local y Qdrant)
 //   node evals/search.mjs -v          enseña cada fallo
 // «tuning» se usó para ajustar sinónimos y raíces. «blind» no: mide si lo ajustado sirve para preguntas nuevas,
 // así que no se arregla nada mirándolo; si hace falta, se escribe otro conjunto.

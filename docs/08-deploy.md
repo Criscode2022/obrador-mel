@@ -10,7 +10,7 @@ title: Puesta en marcha y despliegue
 | ---------------- | ---------------------------------------------------------- | ----------- |
 | Node 24          | El motor y la web                                          | Sí          |
 | Docker           | Postgres y Qdrant                                          | Sí          |
-| Bionic (LM Studio) | El modelo y los embeddings                               | No: sin él, la búsqueda va por palabras |
+| Model Guard (API OpenAI local) | El modelo y los embeddings                           | No: sin él, la búsqueda va por palabras |
 
 ## Arrancar
 
@@ -32,7 +32,7 @@ npm --prefix web start         # la web, en http://127.0.0.1:4210
 Con eso ya funciona todo menos las respuestas del modelo. Para tenerlas:
 
 ```bash
-# Bionic (LM Studio) con qwen4-35b-a3b-gsq-rco y nomic-embed-text v1.5, en 127.0.0.1:1235.
+# Model Guard con pack-of-pups-exact y nomic-embed-text v1.5, en 127.0.0.1:18090.
 # Sirve cualquier servidor compatible con OpenAI: cambia LLM_BASE_URL y los modelos en .env.
 ./scripts/ingest.sh            # embebe el conocimiento; solo hace falta una vez
 ```
@@ -61,10 +61,10 @@ Todas tienen un valor por defecto y están en `.env.example`. `scripts/up.sh` cr
 | `POSTGRES_DB`        | `obrador`                  | Base de datos                                   |
 | `QDRANT_PORT`        | `56333`                    | Puerto que publica Docker                       |
 | `QDRANT_URL`         | `http://127.0.0.1:56333`   | Dónde busca el motor                            |
-| `LLM_BASE_URL`       | `http://127.0.0.1:1235/v1` | API compatible con OpenAI (Bionic)              |
-| `LLM_CHAT_MODEL`     | `qwen4-35b-a3b-gsq-rco`    | Modelo de las respuestas                        |
+| `LLM_BASE_URL`       | `http://127.0.0.1:18090/v1` | API compatible con OpenAI (Model Guard)         |
+| `LLM_CHAT_MODEL`     | `pack-of-pups-exact`        | Modelo de las respuestas                        |
 | `LLM_EMBED_MODEL`    | `text-embedding-nomic-embed-text-v1.5` | Modelo de los embeddings            |
-| `LLM_API_KEY`        | `lm-studio`                | Token; Bionic acepta cualquiera                 |
+| `LLM_API_KEY`        | `local`                     | Token; el servidor local acepta cualquiera      |
 | `ENGINE_PORT`        | `8790`                     | Puerto del motor                                |
 | `ENGINE_HOST`        | `127.0.0.1`                | Dirección en la que escucha el motor            |
 | `OUTPUT_DIR`         | `output/`                  | Carpeta del markdown de cierre                  |
@@ -91,13 +91,13 @@ Antes de abrirlo:
 - Pon `TRUST_PROXY=1`. Sin eso, todo el tráfico que llega por el proxy cuenta como una sola dirección y el límite de 40 mensajes por minuto salta enseguida. Sin proxy, déjalo en `0`, porque un cliente podría inventarse la cabecera `X-Forwarded-For`.
 - Cambia `POSTGRES_PASSWORD`.
 - Ten en cuenta que los mensajes de los visitantes se guardan. Tarjetas y DNI se tapan antes, pero el resto no se purga.
-- Si el proxy corta las peticiones largas, deja margen: una respuesta con Bionic ocupado tarda varios segundos.
+- Si el proxy corta las peticiones largas, deja margen: una respuesta con el modelo ocupado tarda varios segundos.
 
 ## Memoria
 
-El motor usa el modelo que Bionic ya tiene cargado para todas las apps del Mac (Qwen4 35B A3B), así que no carga otro. El de los embeddings (unos 300 MB) lo carga Bionic en su primer uso. Qwen4 piensa antes de contestar y Bionic no deja apagarlo, así que el motor empieza cada respuesta con el pensamiento ya cerrado (`<think></think>`): quien encarga una tarta no espera a que piense. Bionic comparte 64k de contexto entre todas las peticiones; si está lleno u ocupado, el motor lo intenta una vez más y, si vuelve a fallar, usa el plan B.
+El motor usa el modelo de chat que Model Guard mantiene cargado en local (`pack-of-pups-exact`, unos 13 GB y 32k de contexto), así que no carga otro. Los embeddings (`text-embedding-nomic-embed-text-v1.5`, unos 300 MB) pasan por el mismo endpoint `/v1/embeddings` sin descargar el modelo de chat y se cargan en su primer uso. Como el modelo arranca con razonamiento activado, el motor envía `chat_template_kwargs: { enable_thinking: false }` para contestar enseguida sin gastar tokens en pensar. Las peticiones se atienden en cola de una en una; si el contexto se llena o el servidor está ocupado, el motor lo intenta una vez más y, si vuelve a fallar, usa el plan B.
 
-Cuando alguien abre el chat, la web pide cargar el modelo de los embeddings (`POST /api/warm`) para que la primera pregunta no espere a que Bionic lo cargue.
+Cuando alguien abre el chat, la web pide cargar el modelo de los embeddings (`POST /api/warm`) para que la primera pregunta no espere a que se cargue.
 
 ## Parar y limpiar
 

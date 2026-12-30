@@ -33,7 +33,7 @@ Cada `## sección` de un markdown es un trozo citable. Una sección de más de 1
 
 ## Ingesta
 
-`syncBusiness` embebe los trozos con `nomic-embed-text` v1.5 (servido por Bionic) y los guarda en una colección de Qdrant, `kb_pasteleria`, de 768 dimensiones con distancia coseno.
+`syncBusiness` embebe los trozos con `nomic-embed-text` v1.5 (servido en local a través de Model Guard) y los guarda en una colección de Qdrant, `kb_pasteleria`, de 768 dimensiones con distancia coseno.
 
 ```js
 const { vector } = await embed(`search_document: ${c.title} — ${c.heading}\n${c.text}`);
@@ -152,7 +152,7 @@ Cada respuesta del conocimiento lleva sus fuentes, que el chat enseña en *Cómo
 
 ```
 ok retrieve: 4 fuentes (Congelar 1, Cómo conservar una tarta 0.514, Tartas personalizadas 0.484, Tarta de queso 0.474)
-ok generate: qwen4-35b-a3b-gsq-rco · 30 tokens · 1421 ms · cifras comprobadas
+ok generate: pack-of-pups-exact · 25 tokens · 420 ms · cifras comprobadas
 ```
 
 Se citan todas las que recibió el modelo, porque cualquiera de ellas puede ser de donde sale la respuesta. Se guardan en `citations`, y cada llamada al modelo queda en `router_decisions` con sus tokens y la huella del prompt.

@@ -26,7 +26,7 @@ Pedirle al modelo que no invente no basta. `unsupportedFacts` saca de cada respu
 
 ## Modelo local
 
-Los mensajes de los clientes no salen de la máquina: ni al modelo ni a los embeddings. Eso evita la conversación sobre dónde van los datos, no tiene coste por mensaje y permite enseñar la demo sin una clave de API. El coste es el hardware: el modelo necesita unos 12 GB de memoria, y por eso el motor atiende dos conversaciones a la vez y el resto espera.
+Los mensajes de los clientes no salen de la máquina: ni al modelo ni a los embeddings. Eso evita la conversación sobre dónde van los datos, no tiene coste por mensaje y permite enseñar la demo sin una clave de API. El coste es el hardware: el modelo necesita unos 13 GB de memoria, y por eso el motor atiende dos conversaciones a la vez y el resto espera.
 
 ## Búsqueda híbrida, no solo vectores
 

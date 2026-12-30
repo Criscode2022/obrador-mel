@@ -13,7 +13,7 @@ obrador-mel/
 │  ├─ config.mjs        raíz del repo y variables de .env
 │  ├─ db.mjs            conexión a Postgres e identificadores
 │  ├─ apply-schema.mjs  crea las tablas
-│  ├─ llm.mjs           cliente del modelo (Bionic)
+│  ├─ llm.mjs           cliente del modelo local (Model Guard)
 │  ├─ pii.mjs           datos personales: tapar y clasificar
 │  ├─ when.mjs          días en texto libre y fechas en hora de Madrid
 │  ├─ calendar.mjs      doble del calendario
@@ -99,7 +99,7 @@ Todos escuchan solo en `127.0.0.1` y están elegidos para no chocar con un Postg
 | Motor              | 8790   |
 | Postgres           | 55432  |
 | Qdrant             | 56333  |
-| Bionic (modelo)    | 1235   |
+| Model Guard (modelo) | 18090  |
 
 ## Scripts
 

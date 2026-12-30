@@ -11,7 +11,7 @@ Cómo saber si todo va bien y qué hacer cuando no.
 ```bash
 curl -s http://127.0.0.1:8790/health     # el motor y Postgres
 curl -s http://127.0.0.1:56333/readyz    # Qdrant
-curl -s http://127.0.0.1:1235/v1/models  # Bionic y sus modelos
+curl -s http://127.0.0.1:18090/v1/models  # Model Guard y sus modelos
 curl -s http://127.0.0.1:8790/biz/problems   # errores en los datos
 docker compose ps                        # los contenedores
 ```
@@ -38,10 +38,10 @@ Cambia el puerto en `.env`: `POSTGRES_PORT`, `QDRANT_PORT` (y `QDRANT_URL`), `EN
 Es el plan B: el modelo no contestó o inventó una cifra. *Cómo lo ha comprobado* dice cuál de las dos, y queda en `router_decisions`.
 
 ```bash
-curl -s http://127.0.0.1:1235/v1/models   # Bionic y sus modelos
+curl -s http://127.0.0.1:18090/v1/models  # Model Guard y sus modelos
 ```
 
-Si Bionic contesta «Context size has been exceeded» o está ocupado, el motor lo intenta una vez más antes del plan B. El motivo queda en `router_decisions`.
+Si el servidor del modelo contesta «Context size has been exceeded» o está ocupado, el motor lo intenta una vez más antes del plan B. El motivo queda en `router_decisions`.
 
 ### La búsqueda encuentra peor, y en *Cómo lo ha comprobado* pone «búsqueda por palabras»
 
@@ -54,7 +54,7 @@ curl -s http://127.0.0.1:56333/readyz
 
 ### La primera pregunta tarda mucho
 
-Bionic estaba ocupado con otra app, o cargando el modelo de los embeddings (abrir el chat lo carga). Si el modelo pasa de 14 segundos, se usa el plan B y el motor no se queda colgado.
+El modelo local estaba ocupado con otra petición en cola, o cargando el modelo de los embeddings (abrir el chat lo carga). Si el modelo pasa de 14 segundos, se usa el plan B y el motor no se queda colgado.
 
 Si el modelo no contesta nada, la primera pregunta espera como mucho unos 20 segundos (6 para el embedding y 14 para la respuesta). Después el motor deja de esperarlo durante medio minuto, y las preguntas contestan al momento con el texto de la fuente o pasan a una persona.
 

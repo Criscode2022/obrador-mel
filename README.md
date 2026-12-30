@@ -47,7 +47,7 @@ engine/server.mjs
     └─ staff.mjs    a person decides
          │              │             │
          ▼              ▼             ▼
-      Postgres        Qdrant        Bionic (local)
+      Postgres        Qdrant        Model Guard (local)
 ```
 
 | Who decides        | What                                                                  |
@@ -84,7 +84,7 @@ npm --prefix web start         # the website, on http://127.0.0.1:4210
 Add the model for written answers:
 
 ```bash
-# Bionic (LM Studio) serving qwen4-35b-a3b-gsq-rco and nomic-embed-text v1.5 on 127.0.0.1:1235.
+# Model Guard serving pack-of-pups-exact and nomic-embed-text v1.5 on 127.0.0.1:18090.
 # Any OpenAI-compatible server works: set LLM_BASE_URL, LLM_CHAT_MODEL and LLM_EMBED_MODEL in .env.
 ./scripts/ingest.sh
 ```
@@ -94,7 +94,7 @@ Try an order, then open **Panel del local** at the top right to confirm it.
 ## Tests
 
 ```bash
-npm --prefix engine test                   # 144 unit tests, nothing running
+npm --prefix engine test                   # 146 unit tests, nothing running
 npm --prefix engine run test:integration   # 26 tests against Postgres
 npm --prefix web test                      # 10 tests against the production server
 ./scripts/eval.sh                          # 32 conversations over HTTP
@@ -102,7 +102,7 @@ npm --prefix web test                      # 10 tests against the production ser
 
 ## Stack
 
-Angular 22 (zoneless, signals) · Node 24 · Postgres 16 · Qdrant · Bionic (LM Studio) · GitHub Actions
+Angular 22 (zoneless, signals) · Node 24 · Postgres 16 · Qdrant · Model Guard (local LLM) · GitHub Actions
 
 ## Documentation
 
